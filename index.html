@@ -298,7 +298,8 @@ const ROAD_HALF = 5.4;
 const ZONE_LEN = 22;
 const ZONES = 10;
 const START_Z = 6;
-const BASE_Z = START_Z - ZONES * ZONE_LEN - 4; // -218
+const BASE_Z = START_Z - ZONES * ZONE_LEN - 4; // -218 (Zone 00 gate)
+const BOSS_Z = BASE_Z - 36;                    // -254 (Alien Boss Mothership)
 const MISSION_TIME = 210;                      // 3:30 countdown — tight classic pressure!
 const MAX_VORTONS = 5;
 
@@ -332,7 +333,7 @@ let worldGroup;
 let player, playerDome, playerBeacon, playerMuFlash;
 let lasertron, lasertronCore, lasertronBeacon;
 let autoVortons = []; // live Auto-Vortons lined up directly behind the Lasertron pushing it!
-let alienBase, baseCore, basePylons = [];
+let alienBase, baseCore, basePylons = [], finaleGuards = [];
 let barrels = [], mines = [], enemies = [], turrets = [], bolts = [];
 
 // Particle system (fixed pool of THREE.Points)
@@ -346,7 +347,7 @@ let vortonVel = new THREE.Vector3();
 let vortonYaw = Math.PI; // facing -Z (down the highway)
 let vortonAlive = true, respawnTimer = 0, invulnTimer = 0, fireCooldown = 0, laserPower = 100, rechargeDelay = 0;
 let vortonsLeft = MAX_VORTONS;
-let laserZ = START_Z - 2, laserBlocked = false, laserDetonating = false, detonateTimer = 0, playerPushing = false;
+let laserZ = START_Z - 2, laserBlocked = false, laserDetonating = false, detonateTimer = 0, detonatePhase = 0, bonusVortons = 0, playerPushing = false;
 let timeLeft = MISSION_TIME;
 let lowestZone = ZONES; // counts DOWN from 10 toward Zone 0
 let camZ = START_Z - 3;
@@ -594,8 +595,8 @@ function build() {
   MAT.laserPlayer = new THREE.MeshBasicMaterial({ color: colCyan });
   MAT.laserEnemy = new THREE.MeshBasicMaterial({ color: colRed });
 
-  // Static highway architecture
-  const totalLen = ZONES * ZONE_LEN + 28;
+  // Static highway architecture (extends past Zone 00 into the Alien Stronghold runway to the Boss Ship!)
+  const totalLen = ZONES * ZONE_LEN + 72;
   const midZ = START_Z - totalLen / 2 + 12;
 
   // Ground plane matching background (stops before the right-side lava gorge in Zones 03–00 so the chasm drops down cleanly!)
@@ -780,22 +781,50 @@ function build() {
     }
   }
 
-  // Alien Base citadel at the far end of Zone 10
+  // Zone 00 Stronghold Gate arch
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(archPostGeo, wallMat);
+    post.position.set(side * (ROAD_HALF + 0.85), 2.2, BASE_Z);
+    scene.add(post);
+  }
+  const z0Bar = new THREE.Mesh(archBarGeo, wallMat);
+  z0Bar.position.set(0, 4.35, BASE_Z);
+  scene.add(z0Bar);
+  const z0Sign = new THREE.Mesh(signGeo, new THREE.MeshBasicMaterial({ map: makeZoneSignTexture(0) }));
+  z0Sign.position.set(0, 4.35, BASE_Z + 0.34);
+  scene.add(z0Sign);
+
+  // Alien Boss Mothership hovering at the end of the Zone 00 Stronghold runway!
   alienBase = new THREE.Group();
-  alienBase.position.set(0, 0, BASE_Z);
-  const baseWall = new THREE.Mesh(
-    new THREE.BoxGeometry(ROAD_HALF * 2 + 2.6, 4.2, 3.6),
-    new THREE.MeshStandardMaterial({ color: isDark ? colMagenta.clone().lerp(colBg, 0.55) : colMagenta.clone().lerp(colFg, 0.4), roughness: 0.45, metalness: 0.35 }),
+  alienBase.position.set(0, 0, BOSS_Z);
+  const bossHull = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.6, 5.2, 1.8, 12),
+    new THREE.MeshStandardMaterial({ color: isDark ? colMagenta.clone().lerp(colBg, 0.35) : colMagenta.clone().lerp(colFg, 0.3), roughness: 0.35, metalness: 0.45 }),
   );
-  baseWall.position.set(0, 2.1, -1.2);
-  baseWall.castShadow = true;
-  alienBase.add(baseWall);
+  bossHull.position.set(0, 2.8, 0);
+  bossHull.castShadow = true;
+  alienBase.add(bossHull);
+
+  const bossUnder = new THREE.Mesh(
+    new THREE.CylinderGeometry(4.8, 1.8, 1.2, 12),
+    MAT.vortonDark,
+  );
+  bossUnder.position.set(0, 1.4, 0);
+  alienBase.add(bossUnder);
+
+  const bossRing = new THREE.Mesh(
+    new THREE.TorusGeometry(5.3, 0.28, 8, 24),
+    new THREE.MeshStandardMaterial({ color: colOrange, emissive: colOrange, emissiveIntensity: isDark ? 0.85 : 0.2 }),
+  );
+  bossRing.rotation.x = Math.PI / 2;
+  bossRing.position.set(0, 2.3, 0);
+  alienBase.add(bossRing);
 
   baseCore = new THREE.Mesh(
-    new THREE.OctahedronGeometry(1.65, 1),
-    new THREE.MeshStandardMaterial({ color: colRed, emissive: colRed, emissiveIntensity: isDark ? 1.4 : 0.4, roughness: 0.2 }),
+    new THREE.OctahedronGeometry(1.75, 1),
+    new THREE.MeshStandardMaterial({ color: colRed, emissive: colRed, emissiveIntensity: isDark ? 1.5 : 0.45, roughness: 0.2 }),
   );
-  baseCore.position.set(0, 2.6, 0.6);
+  baseCore.position.set(0, 4.1, 0);
   alienBase.add(baseCore);
 
   basePylons = [];
@@ -804,7 +833,7 @@ function build() {
       new THREE.ConeGeometry(0.95, 5.4, 6),
       new THREE.MeshStandardMaterial({ color: colMagenta, emissive: colMagenta, emissiveIntensity: isDark ? 0.5 : 0.1, roughness: 0.35 }),
     );
-    pylon.position.set(sx, 2.7, 0.2);
+    pylon.position.set(sx, 2.7, 2.4);
     pylon.castShadow = true;
     alienBase.add(pylon);
     basePylons.push(pylon);
@@ -1182,6 +1211,26 @@ function buildZones() {
       addEnemy('heavy', 2.4, zFar - 2, { vx: -4.0 });
     }
   }
+
+  // Alien Stronghold Finale Runway (past Zone 00 gate up to the Boss Mothership):
+  // packed with alien guards that the Lasertron tears through on its final run!
+  finaleGuards = [];
+  for (let row = 0; row < 6; row++) {
+    const rz = BASE_Z - 5 - row * 4.8;
+    for (const sx of [-3.1, -1.2, 1.2, 3.1]) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(GEO.enemyPyra, row % 2 === 0 ? MAT.enemyHeavy : MAT.enemyScout);
+      body.position.y = 0.76;
+      body.castShadow = true;
+      g.add(body);
+      const eye = new THREE.Mesh(GEO.enemyEye, MAT.mineGlow);
+      eye.position.y = 1.05;
+      g.add(eye);
+      g.position.set(sx, 0, rz);
+      worldGroup.add(g);
+      finaleGuards.push({ mesh: g, x: sx, z: rz, alive: true });
+    }
+  }
 }
 
 const VORTON_SVG = `<svg viewBox="0 0 14 18" width="14" height="18" fill="currentColor"><path d="M3,6 A4,4 0 0,1 11,6 Z"/><rect x="2" y="6.5" width="10" height="2" rx="1"/><polygon points="2.5,9.5 11.5,9.5 13,16 1,16"/><rect x="0.5" y="16" width="13" height="1.8" rx="0.9"/></svg>`;
@@ -1214,7 +1263,7 @@ function updateHud() {
   $('timer').textContent = `${mins}:${String(secs).padStart(2, '0')}`;
   const st = $('hud-status');
   if (laserDetonating) {
-    st.textContent = 'ARMING AT ZONE 00!';
+    st.textContent = detonatePhase === 1 ? 'VORTON SACRIFICE!' : (detonatePhase === 2 ? 'STRONGHOLD BREACH!' : 'BOSS SHIP DESTROYED!');
     st.className = 'base';
   } else if (liveAutos === 0) {
     st.textContent = laserBlocked ? 'LASERTRON BLOCKED' : (playerPushing ? 'PUSHING LASERTRON' : 'LAST VORTON — PUSH!');
@@ -1242,6 +1291,8 @@ function reset() {
   laserBlocked = false;
   laserDetonating = false;
   detonateTimer = 0;
+  detonatePhase = 0;
+  bonusVortons = 0;
 
   vortonPos.set(0, 0, laserZ - 3.2);
   vortonVel.set(0, 0, 0);
@@ -1371,30 +1422,88 @@ function update(dt) {
     }
   }
 
-  // Victory detonation sequence at Zone Zero (Alien Base)
+  // Classic 1985 3-stage cinematic finale at Zone Zero:
+  // 1) All surviving Vortons detonate at the Zone 00 gate (bonus already banked!)
+  // 2) Lasertron rockets alone through the alien-packed stronghold runway, blasting every guard
+  // 3) Lasertron slams into the hovering Boss Mothership and destroys it!
   if (laserDetonating) {
-    detonateTimer -= dt;
-    shake = Math.max(shake, 0.22);
-    if (random() < dt * 14) {
-      spawnParticles((random() - 0.5) * 6, 1 + random() * 3, BASE_Z + 0.5, PALETTE.yellow, 14, 9, 0.6);
-      sound(180 + (1.3 - detonateTimer) * 520, 0.08, 'sawtooth', 900, 0.08);
-    }
-    if (detonateTimer <= 0) {
-      baseCore.visible = false;
-      lasertron.visible = false;
-      shake = 0.9;
-      spawnParticles(0, 2.2, BASE_Z + 0.5, PALETTE.red, 70, 14, 1.1);
-      spawnParticles(0, 2.2, BASE_Z + 0.5, PALETTE.yellow, 50, 11, 0.95);
-      noise(0.85, 0.35, 380);
-      sound(523, 0.16, 'triangle', 784, 0.15);
-      const timeBonus = Math.floor(timeLeft) * 10;
-      const vortonBonus = vortonsLeft * 250;
-      score += 1000 + timeBonus + vortonBonus;
-      updateHud();
-      return endRound(true, {
-        title: 'ZONE ZERO CLEARED',
-        detail: `Base destroyed! +${timeBonus} time bonus, +${vortonBonus} Vorton bonus`,
-      });
+    if (detonatePhase === 1) {
+      detonateTimer -= dt;
+      if (detonateTimer <= 0) {
+        if (vortonAlive) {
+          vortonAlive = false;
+          player.visible = false;
+          shake = 0.55;
+          spawnParticles(vortonPos.x, 0.8, vortonPos.z, PALETTE.cyan, 36, 10, 0.75);
+          spawnParticles(vortonPos.x, 0.8, vortonPos.z, PALETTE.orange, 22, 8, 0.6);
+          noise(0.35, 0.25, 480);
+          sound(280, 0.22, 'sawtooth', 60, 0.14);
+          detonateTimer = 0.26;
+        } else {
+          const nextAv = autoVortons.find(a => a.alive);
+          if (nextAv) {
+            nextAv.alive = false;
+            nextAv.mesh.visible = false;
+            shake = 0.45;
+            spawnParticles(nextAv.x, 0.8, nextAv.z, PALETTE.accent, 30, 9, 0.65);
+            spawnParticles(nextAv.x, 0.8, nextAv.z, PALETTE.yellow, 18, 7, 0.5);
+            noise(0.28, 0.22, 520);
+            sound(260, 0.18, 'sawtooth', 65, 0.12);
+            detonateTimer = 0.24;
+          } else {
+            // All Vortons sacrificed — launch the Lasertron into the Alien Stronghold!
+            detonatePhase = 2;
+            sound(220, 0.45, 'sawtooth', 880, 0.14);
+          }
+        }
+      }
+    } else if (detonatePhase === 2) {
+      // Lasertron surges down the stronghold runway through rows of aliens!
+      laserZ -= 11.5 * dt;
+      lasertron.position.set(0, 0, laserZ);
+      shake = Math.max(shake, 0.15);
+      for (const fg of finaleGuards) {
+        if (fg.alive && fg.z > laserZ - 2.6) {
+          fg.alive = false;
+          worldGroup.remove(fg.mesh);
+          score += 50;
+          shake = Math.max(shake, 0.35);
+          spawnParticles(fg.x, 0.9, fg.z, PALETTE.magenta, 18, 9, 0.55);
+          spawnParticles(fg.x, 0.9, fg.z, PALETTE.yellow, 12, 7, 0.45);
+          noise(0.16, 0.18, 720);
+          sound(340, 0.12, 'square', 90, 0.1);
+        }
+      }
+      if (laserZ <= BOSS_Z + 3.2) {
+        detonatePhase = 3;
+        detonateTimer = 1.05;
+        lasertron.visible = false;
+        shake = 1.0;
+        spawnParticles(0, 2.8, BOSS_Z, PALETTE.red, 80, 15, 1.15);
+        spawnParticles(0, 2.8, BOSS_Z, PALETTE.yellow, 60, 12, 1.0);
+        noise(0.9, 0.38, 360);
+        sound(180, 0.45, 'sawtooth', 40, 0.18);
+      }
+    } else {
+      detonateTimer -= dt;
+      shake = Math.max(shake, 0.35);
+      if (random() < dt * 18) {
+        spawnParticles((random() - 0.5) * 9, 1.2 + random() * 3.8, BOSS_Z + (random() - 0.5) * 4, PALETTE.orange, 18, 11, 0.65);
+        noise(0.18, 0.2, 500);
+      }
+      if (detonateTimer <= 0) {
+        alienBase.visible = false;
+        sound(523, 0.16, 'triangle', 784, 0.15);
+        setTimeout(() => sound(784, 0.24, 'triangle', 1046, 0.15), 140);
+        const timeBonus = Math.floor(timeLeft) * 10;
+        const vortonBonus = bonusVortons * 250;
+        score += 1000 + timeBonus + vortonBonus;
+        updateHud();
+        return endRound(true, {
+          title: 'BOSS SHIP DESTROYED',
+          detail: `Zone Zero cleared! +${timeBonus} time bonus, +${vortonBonus} Vorton bonus`,
+        });
+      }
     }
     updateHud();
     return;
@@ -1644,10 +1753,12 @@ function update(dt) {
       sound(523, 0.1, 'triangle', 659, 0.12);
       setTimeout(() => sound(659, 0.14, 'triangle', 1046, 0.12), 95);
     }
-    if (laserZ <= BASE_Z + 3.2) {
+    if (laserZ <= BASE_Z + 2.4) {
       laserDetonating = true;
-      detonateTimer = 1.3;
-      sound(220, 0.4, 'sawtooth', 880, 0.15);
+      detonatePhase = 1;
+      detonateTimer = 0.25;
+      bonusVortons = (vortonAlive ? 1 : 0) + autoVortons.filter(a => a.alive).length;
+      sound(220, 0.35, 'sawtooth', 660, 0.14);
     }
   } else {
     lasertronBeacon.material = MAT.ltBeaconBlock;
@@ -2082,9 +2193,9 @@ function draw(dt) {
     }
   }
 
-  // Lock the highway scroll onto the active Vorton so the world moves smoothly around it on its centre line
-  const focusZ = vortonAlive ? (vortonPos.z - 1.4) : (laserZ - 1.4);
-  camZ = vortonAlive ? THREE.MathUtils.damp(camZ, focusZ, 22, dt) : THREE.MathUtils.damp(camZ, focusZ, 7, dt);
+  // Lock the highway scroll onto the active Vorton (or onto the Lasertron during the Zone 00 Boss Run!)
+  const focusZ = laserDetonating ? (laserZ - 3.5) : (vortonAlive ? (vortonPos.z - 1.4) : (laserZ - 1.4));
+  camZ = (vortonAlive && !laserDetonating) ? THREE.MathUtils.damp(camZ, focusZ, 22, dt) : THREE.MathUtils.damp(camZ, focusZ, 7, dt);
   camera.position.set(camOffset.x, camOffset.y, camZ + camOffset.z);
   camera.lookAt(0, 0.5, camZ);
 
