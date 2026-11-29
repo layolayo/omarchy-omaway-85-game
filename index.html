@@ -1,0 +1,1985 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Omaway'85</title>
+<meta name="description" content="Escort the Lasertron down ten alien-held highway zones">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
+  canvas { display: block; }
+  #hud { position: fixed; inset: 14px 20px auto 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 16px; pointer-events: none; }
+  #hud-left, #hud-mid, #hud-right { display: flex; align-items: center; gap: 16px; padding: 5px 12px; border-radius: 8px; background: color-mix(in srgb, var(--background) 78%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); }
+  #hud-mid { padding: 0; background: none; border: none; }
+  #hud-status { font-size: 14px; letter-spacing: 1px; padding: 5px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--foreground) 20%, transparent); background: color-mix(in srgb, var(--background) 80%, transparent); }
+  #hud-status.blocked { color: var(--orange); border-color: var(--orange); }
+  #hud-status.moving { color: var(--green); border-color: color-mix(in srgb, var(--green) 55%, transparent); }
+  #hud-status.base { color: var(--yellow); border-color: var(--yellow); }
+  #vorton-row { display: inline-flex; align-items: center; gap: 5px; }
+  .v-pip { width: 14px; height: 18px; display: inline-block; transition: opacity 0.2s; }
+  .v-pip.active { color: var(--cyan); }
+  .v-pip.auto { color: var(--accent); opacity: 0.9; }
+  .v-pip.lost { color: var(--muted); opacity: 0.28; }
+  .mode-btn { margin-top: 6px; padding: 6px 14px; border-radius: 8px; font: inherit; font-size: 14px; cursor: pointer; color: var(--foreground); background: color-mix(in srgb, var(--foreground) 10%, var(--background)); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+  .mode-btn:hover { background: color-mix(in srgb, var(--accent) 20%, var(--background)); }
+  .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; background: color-mix(in srgb, var(--background) 45%, transparent); }
+  .screen.show { display: grid; }
+  .screen > div { max-width: 560px; padding: 28px 44px; border-radius: 14px; background: color-mix(in srgb, var(--background) 88%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); }
+  .screen button, .screen [data-click] { pointer-events: auto; }
+  .screen h1 { margin: 0 0 14px; font-size: 52px; letter-spacing: 3px; color: var(--accent); line-height: 1.05; }
+  .screen p { margin: 8px 0; font-size: 17px; }
+  .key { color: var(--accent); }
+  .dim { color: color-mix(in srgb, var(--foreground) 55%, var(--background)); }
+  #help table { margin: 12px auto; border-spacing: 20px 6px; font-size: 17px; text-align: left; }
+</style>
+<!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
+     three.min.js beside the games, since a page opened from a file can load a
+     script next to it but not a module. -->
+<script src="../three.min.js"></script>
+</head>
+<body>
+<div id="hud">
+  <div id="hud-left">
+    <span>SCORE <strong id="score">0</strong></span>
+    <span class="dim">ZONE <strong id="zone">10</strong></span>
+  </div>
+  <div id="hud-mid">
+    <span id="hud-status" class="moving">CONVOY ADVANCING</span>
+  </div>
+  <div id="hud-right">
+    <span id="vorton-row" aria-label="Vortons"></span>
+    <span class="dim">TIME <strong id="timer">5:00</strong></span>
+    <span class="dim">BEST <span id="best">—</span></span>
+  </div>
+</div>
+
+<div id="title" class="screen show"><div>
+  <h1>OMAWAY'85</h1>
+  <p>Escort the Lasertron &amp; its Auto-Vorton convoy down to Zone Zero.</p>
+  <p>Push or shoot barrels to clear the rail, block laser beams, and trap armoured rovers.</p>
+  <p><span class="key">Arrows</span> / <span class="key">WASD</span> steer · <span class="key">Space</span> fire · <span class="key">Space</span> to start</p>
+  <p><button id="steer-btn" class="mode-btn" type="button">Steering: Direct (<span class="key">C</span> to switch to Classic Tank)</button></p>
+  <p class="dim">? for all controls</p>
+</div></div>
+
+<div id="paused" class="screen"><div>
+  <h1>PAUSED</h1>
+  <p>Press <span class="key">Esc</span> to resume</p>
+  <p class="leave">Press <span class="key">Q</span> to go back to Game Vibes</p>
+</div></div>
+
+<div id="over" class="screen"><div>
+  <h1 id="over-title">GAME OVER</h1>
+  <p id="over-detail"></p>
+  <p id="over-best" class="key"></p>
+  <p>Press <span class="key">Space</span> to play again</p>
+</div></div>
+
+<div id="help" class="screen"><div>
+  <h1>CONTROLS</h1>
+  <table>
+    <tr><td class="key">Arrows / WASD</td><td>Drive Vorton &amp; push barrels</td></tr>
+    <tr><td class="key">Space</td><td>Fire plasma laser (also nudges barrels)</td></tr>
+    <tr><td class="key">C (title)</td><td>Toggle Direct vs Classic Tank steering</td></tr>
+    <tr><td class="key">Esc / P</td><td>Pause, resume, back to Game Vibes</td></tr>
+    <tr><td class="key">M</td><td>Sound on or off</td></tr>
+    <tr><td class="key">?</td><td>This help</td></tr>
+  </table>
+  <p class="dim">Your Auto-Vortons line up behind the Lasertron pushing it forward—protect them! Wedge a barrel in front of the Lasertron to hold the convoy while you scout ahead.</p>
+  <p class="dim">Press any key to close</p>
+</div></div>
+
+<script type="module">
+
+// =============================================================================
+// SETTINGS — change these.
+// NAME namespaces saved data. PALETTE is the desktop's theme, which Game Vibes hands the game
+// as it opens; the colours written here only stand in without one, so leave them and take
+// every colour in the game from PALETTE.
+// =============================================================================
+const NAME = 'omaway-85';
+const PALETTE = themed({
+  mode: 'dark',
+  background: '#1a1b26', foreground: '#a9b1d6', accent: '#7aa2f7', muted: '#414868',
+  red: '#f7768e', green: '#9ece6a', yellow: '#e0af68', blue: '#7aa2f7', magenta: '#ad8ee6', cyan: '#449dab', orange: '#eb927b',
+});
+const BEST_IS = 'higher';                 // 'lower' for times and move counts: then only a won round can set it
+const formatScore = value => Math.floor(value).toLocaleString();
+const KEY_REPEAT = false;                 // true: a held move key repeats, for cursors on boards and cards
+
+// =============================================================================
+// THE FRAME, PART ONE: what the game builds on. Keep it; change only ACTIONS, the camera,
+// the lights and the fog. The game may use: renderer, scene, camera, sun, fitCamera, saved,
+// random, isHeld, wasPressed, pointer, wasClicked, pick, pickPlane, sound, noise,
+// score, best, state, shake, $. Names starting with _ are the frame's alone.
+// =============================================================================
+
+// omarchy-games-vibes-launch opens the game as index.html#palette=<the current theme as JSON>, and
+// `omarchy agent look page --theme` does the same for another theme. #seed=1 replays the same round.
+function launchParam(name) {
+  return new URLSearchParams(location.hash.slice(1)).get(name);
+}
+
+function themed(fallback) {
+  let current = {};
+  try { current = JSON.parse(launchParam('palette') ?? '{}'); } catch {}
+  const palette = { ...fallback };
+  for (const key of Object.keys(fallback)) {
+    const value = current[key];
+    if (key === 'mode' ? value === 'light' || value === 'dark' : /^#[0-9a-f]{6}$/i.test(value ?? '')) palette[key] = value;
+  }
+  return palette;
+}
+
+for (const [key, value] of Object.entries(PALETTE)) document.documentElement.style.setProperty(`--${key}`, value);
+
+// Saved data. Storage can fail or hold junk; the game must still run.
+const saved = {
+  get(key, fallback) { try { const v = JSON.parse(localStorage.getItem(`omarchy-game:${NAME}:${key}`)); return v ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(`omarchy-game:${NAME}:${key}`, JSON.stringify(value)); } catch {} },
+};
+
+// Seeded randomness, so #seed=1 plays the same round on every run.
+let _seed = Number(launchParam('seed') ?? Date.now()) >>> 0;
+function random() {
+  _seed = (_seed + 0x6d2b79f5) >>> 0;
+  let t = Math.imul(_seed ^ (_seed >>> 15), _seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+// Without WebGL nothing can draw, so say so in the window rather than show a title screen that never starts.
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+} catch (error) {
+  for (const screen of document.querySelectorAll('.screen, #hud')) screen.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div class="screen show"><div><h1>NO 3D</h1><p>This game needs WebGL, and the browser could not start it on this computer.</p><p class="dim"></p></div></div>');
+  document.querySelector('.screen .dim').textContent = error.message;
+  throw error;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(PALETTE.background);
+scene.fog = new THREE.Fog(PALETTE.background, 38, 86);
+
+const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.5, 220);
+
+// Lit this way, a MeshStandardMaterial shows close to its PALETTE colour in dark and light themes alike.
+const _light = PALETTE.mode === 'light';
+scene.add(new THREE.HemisphereLight('#ffffff', PALETTE.background, _light ? 0.85 : 0.95));
+const sun = new THREE.DirectionalLight('#ffffff', _light ? 1.25 : 1.55);
+sun.position.set(10, 22, 12);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 2, far: 70 });
+scene.add(sun);
+scene.add(sun.target);
+
+// Aim the camera down at a width × depth area around target, tilted from the horizontal, and back it
+// off until all four corners of the area are inside the window with a margin. Call it from resized().
+function fitCamera(width, depth, { tilt = 0.9, target = [0, 0, 0], margin = 0.9 } = {}) {
+  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => new THREE.Vector3(target[0] + x * width / 2, target[1], target[2] + z * depth / 2));
+  const place = distance => {
+    camera.position.set(target[0], target[1] + distance * Math.sin(tilt), target[2] + distance * Math.cos(tilt));
+    camera.lookAt(...target);
+    camera.updateMatrixWorld();
+  };
+  const fits = () => corners.every(corner => {
+    if (corner.clone().applyMatrix4(camera.matrixWorldInverse).z >= 0) return false;   // behind the camera
+    const p = corner.clone().project(camera);
+    return Math.abs(p.x) <= margin && Math.abs(p.y) <= margin;
+  });
+  let near = 0.5, far = 1000;
+  for (let i = 0; i < 40; i++) {
+    const distance = (near + far) / 2;
+    place(distance);
+    if (fits()) far = distance; else near = distance;
+  }
+  place(far);
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  if (typeof resized === 'function') resized();
+});
+
+// Keys. isHeld() is what is down now. wasPressed() is what went down since it was last asked: once per
+// frame for the screens, and once per simulation step inside update(), so a press is never lost or doubled.
+const ACTIONS = {
+  left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'],
+  action: ['Space', 'Enter'], pause: ['Escape', 'KeyP'], leave: ['KeyQ'], mute: ['KeyM'], help: ['Slash'],
+};
+const _held = new Set(), _pressed = new Set(), _stepPressed = new Set();
+let _inStep = false;
+const isHeld = action => ACTIONS[action].some(code => _held.has(code));
+const wasPressed = action => ACTIONS[action].some(code => (_inStep ? _stepPressed : _pressed).has(code));
+addEventListener('keydown', event => {
+  if (Object.values(ACTIONS).flat().includes(event.code)) event.preventDefault();
+  const moving = ['left', 'right', 'up', 'down'].some(action => ACTIONS[action].includes(event.code));
+  if (!event.repeat || (KEY_REPEAT && moving)) { _pressed.add(event.code); _stepPressed.add(event.code); }
+  _held.add(event.code);
+  _unlockSound();
+});
+addEventListener('keyup', event => _held.delete(event.code));
+addEventListener('blur', () => { _held.clear(); if (state === 'playing') show('paused'); });
+
+// The mouse, for games that want it. pointer.x/y run -1..1 across the window; wasClicked(button) works
+// like wasPressed (0 left, 1 middle, 2 right); pick(objects) is the nearest hit under the pointer, or null.
+const pointer = new THREE.Vector2(), _clicks = new Set(), _stepClicks = new Set(), _raycaster = new THREE.Raycaster();
+const wasClicked = (button = 0) => (_inStep ? _stepClicks : _clicks).has(button);
+renderer.domElement.addEventListener('pointermove', event => pointer.set(event.clientX / innerWidth * 2 - 1, -(event.clientY / innerHeight) * 2 + 1));
+renderer.domElement.addEventListener('pointerdown', event => { _clicks.add(event.button); _stepClicks.add(event.button); _unlockSound(); });
+renderer.domElement.addEventListener('contextmenu', event => event.preventDefault());
+document.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });  // a clicked button must not keep focus for Space
+function pick(objects) {
+  _raycaster.setFromCamera(pointer, camera);
+  return _raycaster.intersectObjects(objects, true)[0] ?? null;
+}
+function pickPlane(y = 0) {
+  _raycaster.setFromCamera(pointer, camera);
+  return _raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), new THREE.Vector3());
+}
+
+// Sound, synthesized so the game stays one file. Browsers allow it only after a key press or click.
+let _audio = null, _muted = saved.get('muted', false);
+function _unlockSound() {
+  try { _audio ??= new AudioContext(); _audio.resume(); } catch {}
+}
+function sound(freq = 440, seconds = 0.1, type = 'square', slideTo = freq, volume = 0.15) {
+  if (_muted || _audio?.state !== 'running') return;
+  const t = _audio.currentTime, osc = _audio.createOscillator(), gain = _audio.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(1, slideTo), t + seconds);
+  gain.gain.setValueAtTime(volume, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+  osc.connect(gain).connect(_audio.destination);
+  osc.start(t);
+  osc.stop(t + seconds);
+}
+// Noise for knocks, thuds, explosions and mechanical clicks: lower `tone` sounds duller.
+function noise(seconds = 0.15, volume = 0.2, tone = 2000) {
+  if (_muted || _audio?.state !== 'running') return;
+  const t = _audio.currentTime, buffer = _audio.createBuffer(1, Math.ceil(_audio.sampleRate * seconds), _audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  const source = _audio.createBufferSource(), filter = _audio.createBiquadFilter(), gain = _audio.createGain();
+  source.buffer = buffer;
+  filter.type = 'lowpass';
+  filter.frequency.value = tone;
+  gain.gain.setValueAtTime(volume, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+  source.connect(filter).connect(gain).connect(_audio.destination);
+  source.start(t);
+}
+
+const $ = id => document.getElementById(id);
+let state = 'title', score = 0, best = saved.get('best', null), shake = 0;
+let _helpFrom = 'title';
+
+// =============================================================================
+// THE GAME — Highway Encounter (1985 MTX512 / Vortex Software tribute)
+// =============================================================================
+const ROAD_HALF = 5.4;
+const ZONE_LEN = 22;
+const ZONES = 10;
+const START_Z = 6;
+const BASE_Z = START_Z - ZONES * ZONE_LEN - 4; // -218
+const MISSION_TIME = 210;                      // 3:30 countdown — tight classic pressure!
+const MAX_VORTONS = 5;
+
+let composer = null, bloomPass = null;
+const isDark = PALETTE.mode === 'dark';
+
+// Derived theme colours (all from PALETTE)
+const colBg = new THREE.Color(PALETTE.background);
+const colFg = new THREE.Color(PALETTE.foreground);
+const colMuted = new THREE.Color(PALETTE.muted);
+const colAccent = new THREE.Color(PALETTE.accent);
+const colCyan = new THREE.Color(PALETTE.cyan);
+const colRed = new THREE.Color(PALETTE.red);
+const colOrange = new THREE.Color(PALETTE.orange);
+const colYellow = new THREE.Color(PALETTE.yellow);
+const colGreen = new THREE.Color(PALETTE.green);
+const colMagenta = new THREE.Color(PALETTE.magenta);
+
+const colRoad = isDark ? colBg.clone().lerp(colMuted, 0.32) : colBg.clone().lerp(colFg, 0.14);
+const colWall = isDark ? colMuted.clone().lerp(colFg, 0.25) : colFg.clone().lerp(colBg, 0.45);
+const colRail = isDark ? colAccent.clone().lerp(colCyan, 0.4) : colAccent.clone().lerp(colFg, 0.25);
+const colStripe = isDark ? colFg.clone().lerp(colBg, 0.35) : colFg.clone().lerp(colBg, 0.25);
+
+// Shared geometries & materials (built once in build())
+const GEO = {};
+const MAT = {};
+
+// Dynamic world objects
+let worldGroup;
+let player, playerDome, playerBeacon, playerMuFlash;
+let lasertron, lasertronCore, lasertronBeacon;
+let autoVortons = []; // live Auto-Vortons lined up directly behind the Lasertron pushing it!
+let alienBase, baseCore, basePylons = [];
+let barrels = [], mines = [], enemies = [], turrets = [], bolts = [];
+
+// Particle system (fixed pool of THREE.Points)
+const MAX_PARTS = 340;
+let partGeo, partPoints, partPos, partCol, partPool = [];
+
+// Simulation state
+let steeringMode = saved.get('steering', 'direct'); // 'direct' or 'tank'
+let vortonPos = new THREE.Vector3();
+let vortonVel = new THREE.Vector3();
+let vortonYaw = Math.PI; // facing -Z (down the highway)
+let vortonAlive = true, respawnTimer = 0, invulnTimer = 0, fireCooldown = 0;
+let vortonsLeft = MAX_VORTONS;
+let laserZ = START_Z - 2, laserBlocked = false, laserDetonating = false, detonateTimer = 0, playerPushing = false;
+let timeLeft = MISSION_TIME;
+let lowestZone = ZONES; // counts DOWN from 10 toward Zone 0
+let camZ = START_Z - 3;
+let camOffset = new THREE.Vector3(9.5, 16.5, 13.5);
+let scrapeCooldown = 0;
+
+function updateSteerButton() {
+  const btn = $('steer-btn');
+  if (!btn) return;
+  btn.innerHTML = steeringMode === 'tank'
+    ? 'Steering: Classic Tank (<span class="key">C</span> to switch to Direct)'
+    : 'Steering: Direct (<span class="key">C</span> to switch to Classic Tank)';
+}
+$('steer-btn')?.addEventListener('click', () => {
+  steeringMode = steeringMode === 'direct' ? 'tank' : 'direct';
+  saved.set('steering', steeringMode);
+  updateSteerButton();
+});
+updateSteerButton();
+
+function screenInput(code) {
+  if (state === 'title' && code === 'KeyC') {
+    steeringMode = steeringMode === 'direct' ? 'tank' : 'direct';
+    saved.set('steering', steeringMode);
+    updateSteerButton();
+    sound(520, 0.06, 'triangle', 740, 0.09);
+    return true;
+  }
+  return false;
+}
+
+function makeHazardTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = PALETTE.orange;
+  g.fillRect(0, 0, 128, 128);
+  g.fillStyle = isDark ? '#' + colBg.clone().lerp(colMuted, 0.2).getHexString() : '#' + colFg.clone().lerp(colBg, 0.2).getHexString();
+  g.fillRect(0, 0, 128, 20);
+  g.fillRect(0, 108, 128, 20);
+  g.fillStyle = PALETTE.yellow;
+  for (let i = -128; i < 256; i += 32) {
+    g.beginPath();
+    g.moveTo(i, 44); g.lineTo(i + 16, 44); g.lineTo(i + 34, 84); g.lineTo(i + 18, 84);
+    g.closePath(); g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  return tex;
+}
+
+function makeZoneSignTexture(zoneNum) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#' + colWall.getHexString();
+  g.fillRect(0, 0, 256, 64);
+  g.strokeStyle = PALETTE.accent;
+  g.lineWidth = 4;
+  g.strokeRect(4, 4, 248, 56);
+  g.fillStyle = PALETTE.foreground;
+  g.font = 'bold 30px monospace';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(`ZONE ${String(zoneNum).padStart(2, '0')}`, 128, 34);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeVortonMesh(isReserve = false) {
+  const group = new THREE.Group();
+  const base = new THREE.Mesh(GEO.vortonBase, MAT.vortonDark);
+  base.position.y = 0.16;
+  base.castShadow = true;
+  group.add(base);
+
+  const skirt = new THREE.Mesh(GEO.vortonSkirt, isReserve ? MAT.vortonReserve : MAT.vortonBody);
+  skirt.position.y = 0.62;
+  skirt.castShadow = true;
+  group.add(skirt);
+
+  const ring = new THREE.Mesh(GEO.vortonRing, MAT.vortonGlow);
+  ring.position.y = 0.92;
+  group.add(ring);
+
+  const dome = new THREE.Group();
+  dome.position.y = 1.02;
+  const head = new THREE.Mesh(GEO.vortonHead, isReserve ? MAT.vortonReserve : MAT.vortonBody);
+  head.castShadow = true;
+  dome.add(head);
+
+  const visor = new THREE.Mesh(GEO.vortonVisor, MAT.vortonGlow);
+  visor.position.set(0, 0.14, 0.32);
+  dome.add(visor);
+
+  const barrel = new THREE.Mesh(GEO.vortonBarrel, MAT.vortonDark);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.05, 0.56);
+  dome.add(barrel);
+
+  const muzzle = new THREE.Mesh(GEO.muzzle, MAT.laserPlayer);
+  muzzle.position.set(0, 0.05, 0.86);
+  muzzle.visible = false;
+  dome.add(muzzle);
+
+  group.add(dome);
+  return { group, dome, ring, muzzle };
+}
+
+function makeLasertronMesh() {
+  const group = new THREE.Group();
+  const chassis = new THREE.Mesh(GEO.ltChassis, MAT.vortonDark);
+  chassis.position.y = 0.32;
+  chassis.castShadow = true;
+  group.add(chassis);
+
+  const body = new THREE.Mesh(GEO.ltBody, MAT.ltHull);
+  body.position.y = 0.78;
+  body.castShadow = true;
+  group.add(body);
+
+  const core = new THREE.Mesh(GEO.ltCore, MAT.ltCore);
+  core.rotation.x = Math.PI / 2;
+  core.position.set(0, 0.86, 0);
+  group.add(core);
+
+  const beacon = new THREE.Mesh(GEO.ltBeacon, MAT.ltBeaconMove);
+  beacon.position.set(0, 1.38, -0.35);
+  group.add(beacon);
+
+  // Side rail bumpers
+  for (const sx of [-0.72, 0.72]) {
+    const bumper = new THREE.Mesh(GEO.ltBumper, MAT.barrel);
+    bumper.position.set(sx, 0.48, 0);
+    bumper.castShadow = true;
+    group.add(bumper);
+  }
+  return { group, core, beacon };
+}
+
+function spawnParticles(x, y, z, color, count = 16, speed = 7, life = 0.55) {
+  const c = new THREE.Color(color);
+  let spawned = 0;
+  for (let i = 0; i < MAX_PARTS && spawned < count; i++) {
+    const p = partPool[i];
+    if (p.life > 0) continue;
+    const ang = random() * Math.PI * 2;
+    const spd = (0.35 + random() * 0.65) * speed;
+    p.x = x; p.y = y; p.z = z;
+    p.vx = Math.cos(ang) * spd;
+    p.vy = 2.0 + random() * speed * 0.7;
+    p.vz = Math.sin(ang) * spd;
+    p.life = life * (0.65 + random() * 0.5);
+    p.maxLife = p.life;
+    p.r = c.r; p.g = c.g; p.b = c.b;
+    spawned++;
+  }
+}
+
+function build() {
+  // Optional bloom in dark themes only
+  if (isDark && THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass && THREE.OutputPass) {
+    composer = new THREE.EffectComposer(renderer);
+    composer.addPass(new THREE.RenderPass(scene, camera));
+    bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.35, 0.68);
+    composer.addPass(bloomPass);
+    composer.addPass(new THREE.OutputPass());
+  }
+
+  // Shared geometries
+  GEO.vortonBase = new THREE.CylinderGeometry(0.68, 0.76, 0.32, 8);
+  GEO.vortonSkirt = new THREE.CylinderGeometry(0.42, 0.64, 0.64, 8);
+  GEO.vortonRing = new THREE.TorusGeometry(0.46, 0.065, 8, 16);
+  GEO.vortonRing.rotateX(Math.PI / 2);
+  GEO.vortonHead = new THREE.SphereGeometry(0.4, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  GEO.vortonVisor = new THREE.BoxGeometry(0.36, 0.14, 0.22);
+  GEO.vortonBarrel = new THREE.CylinderGeometry(0.075, 0.1, 0.56, 8);
+  GEO.muzzle = new THREE.SphereGeometry(0.22, 8, 8);
+
+  GEO.ltChassis = new THREE.BoxGeometry(1.5, 0.42, 2.05);
+  GEO.ltBody = new THREE.BoxGeometry(1.16, 0.58, 1.75);
+  GEO.ltCore = new THREE.CylinderGeometry(0.34, 0.34, 1.85, 12);
+  GEO.ltBeacon = new THREE.OctahedronGeometry(0.24, 0);
+  GEO.ltBumper = new THREE.BoxGeometry(0.22, 0.38, 1.85);
+
+  GEO.barrel = new THREE.CylinderGeometry(0.62, 0.64, 1.24, 10);
+  GEO.barrelCap = new THREE.CylinderGeometry(0.56, 0.56, 0.08, 10);
+  GEO.mineBase = new THREE.CylinderGeometry(0.54, 0.62, 0.26, 8);
+  GEO.mineDome = new THREE.SphereGeometry(0.24, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  GEO.enemyPyra = new THREE.CylinderGeometry(0.28, 0.78, 0.44, 6);
+  GEO.enemyUnder = new THREE.CylinderGeometry(0.76, 0.22, 0.28, 6);
+  GEO.enemyEye = new THREE.SphereGeometry(0.26, 10, 8);
+  GEO.enemyFin = new THREE.BoxGeometry(1.55, 0.12, 0.34);
+  GEO.enemyProng = new THREE.BoxGeometry(0.16, 0.26, 0.85);
+  GEO.enemyCrest = new THREE.ConeGeometry(0.32, 0.85, 4);
+  GEO.enemyRing = new THREE.TorusGeometry(0.72, 0.065, 6, 16);
+  GEO.enemyRing.rotateX(Math.PI / 2);
+  GEO.orb = new THREE.IcosahedronGeometry(0.48, 1);
+  GEO.orbRing = new THREE.TorusGeometry(0.68, 0.055, 6, 16);
+  GEO.rover = new THREE.CylinderGeometry(0.72, 0.82, 0.72, 8);
+  GEO.roverCap = new THREE.OctahedronGeometry(0.34, 0);
+  GEO.roverBumper = new THREE.TorusGeometry(0.78, 0.11, 6, 8);
+  GEO.roverBumper.rotateX(Math.PI / 2);
+  GEO.turretBody = new THREE.BoxGeometry(0.85, 1.05, 0.95);
+  GEO.turretLens = new THREE.CylinderGeometry(0.24, 0.28, 0.35, 10);
+  GEO.turretLens.rotateZ(Math.PI / 2);
+  GEO.beam = new THREE.CylinderGeometry(0.11, 0.11, 1, 8);
+  GEO.beam.rotateZ(Math.PI / 2);
+  GEO.bolt = new THREE.CapsuleGeometry(0.11, 0.46, 4, 8);
+  GEO.bolt.rotateX(Math.PI / 2);
+
+  // Shared materials
+  MAT.vortonBody = new THREE.MeshStandardMaterial({ color: colAccent, roughness: 0.35, metalness: 0.25, emissive: colAccent, emissiveIntensity: isDark ? 0.22 : 0.05 });
+  MAT.vortonReserve = new THREE.MeshStandardMaterial({ color: colAccent.clone().lerp(colMuted, 0.45), roughness: 0.45, metalness: 0.2 });
+  MAT.vortonDark = new THREE.MeshStandardMaterial({ color: isDark ? colMuted.clone().lerp(colBg, 0.35) : colFg.clone().lerp(colBg, 0.55), roughness: 0.5, metalness: 0.4 });
+  MAT.vortonGlow = new THREE.MeshStandardMaterial({ color: colCyan, emissive: colCyan, emissiveIntensity: isDark ? 1.15 : 0.35, roughness: 0.2 });
+
+  MAT.ltHull = new THREE.MeshStandardMaterial({ color: isDark ? colFg.clone().lerp(colMuted, 0.3) : colFg.clone().lerp(colBg, 0.35), roughness: 0.4, metalness: 0.35 });
+  MAT.ltCore = new THREE.MeshStandardMaterial({ color: colYellow, emissive: colYellow, emissiveIntensity: isDark ? 0.95 : 0.25, roughness: 0.25 });
+  MAT.ltBeaconMove = new THREE.MeshStandardMaterial({ color: colGreen, emissive: colGreen, emissiveIntensity: isDark ? 1.2 : 0.35 });
+  MAT.ltBeaconBlock = new THREE.MeshStandardMaterial({ color: colOrange, emissive: colOrange, emissiveIntensity: isDark ? 1.4 : 0.45 });
+
+  MAT.barrel = new THREE.MeshStandardMaterial({ map: makeHazardTexture(), roughness: 0.55, metalness: 0.15 });
+  MAT.barrelTop = new THREE.MeshStandardMaterial({ color: isDark ? colMuted.clone().lerp(colFg, 0.2) : colFg.clone().lerp(colBg, 0.4), roughness: 0.5 });
+
+  MAT.mineBase = new THREE.MeshStandardMaterial({ color: isDark ? colMuted.clone().lerp(colBg, 0.2) : colFg.clone().lerp(colBg, 0.4), roughness: 0.5, metalness: 0.4 });
+  MAT.mineGlow = new THREE.MeshStandardMaterial({ color: colRed, emissive: colRed, emissiveIntensity: isDark ? 1.25 : 0.4 });
+
+  MAT.enemyScout = new THREE.MeshStandardMaterial({ color: colMagenta, emissive: colMagenta, emissiveIntensity: isDark ? 0.45 : 0.08, roughness: 0.35, metalness: 0.25 });
+  MAT.enemyHeavy = new THREE.MeshStandardMaterial({ color: colRed, emissive: colRed, emissiveIntensity: isDark ? 0.5 : 0.1, roughness: 0.3, metalness: 0.35 });
+  MAT.enemyOrb = new THREE.MeshStandardMaterial({ color: colYellow, emissive: colOrange, emissiveIntensity: isDark ? 0.8 : 0.15, roughness: 0.25, metalness: 0.3 });
+  MAT.enemyRover = new THREE.MeshStandardMaterial({ color: isDark ? colFg.clone().lerp(colMuted, 0.25) : colFg.clone().lerp(colBg, 0.3), roughness: 0.25, metalness: 0.75 });
+  MAT.enemyHit = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 1.4 });
+
+  MAT.turret = new THREE.MeshStandardMaterial({ color: colWall, roughness: 0.45, metalness: 0.3 });
+  MAT.beam = new THREE.MeshBasicMaterial({ color: colRed, transparent: true, opacity: 0.92 });
+  MAT.laserPlayer = new THREE.MeshBasicMaterial({ color: colCyan });
+  MAT.laserEnemy = new THREE.MeshBasicMaterial({ color: colRed });
+
+  // Static highway architecture
+  const totalLen = ZONES * ZONE_LEN + 28;
+  const midZ = START_Z - totalLen / 2 + 12;
+
+  // Ground plane matching background so horizon blends seamlessly
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(140, totalLen + 100),
+    new THREE.MeshBasicMaterial({ color: PALETTE.background }),
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(0, -0.04, midZ);
+  scene.add(ground);
+
+  // Highway road deck
+  const road = new THREE.Mesh(
+    new THREE.PlaneGeometry(ROAD_HALF * 2 + 0.6, totalLen),
+    new THREE.MeshStandardMaterial({ color: colRoad, roughness: 0.9, metalness: 0.05 }),
+  );
+  road.rotation.x = -Math.PI / 2;
+  road.position.set(0, 0, midZ);
+  road.receiveShadow = true;
+  scene.add(road);
+
+  // Centre Lasertron guide rail (dual metallic tracks + glowing centre strip)
+  const railMat = new THREE.MeshStandardMaterial({ color: colRail, emissive: colRail, emissiveIntensity: isDark ? 0.55 : 0.1, roughness: 0.3 });
+  const railStrip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, totalLen - 10), railMat);
+  railStrip.position.set(0, 0.025, midZ - 1);
+  scene.add(railStrip);
+  for (const rx of [-0.72, 0.72]) {
+    const track = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, totalLen - 10), MAT.vortonDark);
+    track.position.set(rx, 0.02, midZ - 1);
+    scene.add(track);
+  }
+
+  // Kerbs & dashed lane stripes (InstancedMesh for crisp performance)
+  const kerbMat = new THREE.MeshBasicMaterial({ color: colStripe });
+  for (const kx of [-ROAD_HALF - 0.15, ROAD_HALF + 0.15]) {
+    const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, totalLen), kerbMat);
+    kerb.position.set(kx, 0.015, midZ);
+    scene.add(kerb);
+  }
+  const dashCount = Math.floor(totalLen / 4) * 2;
+  const dashGeo = new THREE.PlaneGeometry(0.16, 1.6);
+  dashGeo.rotateX(-Math.PI / 2);
+  const dashes = new THREE.InstancedMesh(dashGeo, kerbMat, dashCount);
+  const dummy = new THREE.Object3D();
+  let di = 0;
+  for (let z = START_Z + 4; z > BASE_Z + 4 && di + 1 < dashCount; z -= 4) {
+    for (const lx of [-2.75, 2.75]) {
+      dummy.position.set(lx, 0.014, z);
+      dummy.updateMatrix();
+      dashes.setMatrixAt(di++, dummy.matrix);
+    }
+  }
+  dashes.count = di;
+  scene.add(dashes);
+
+  // Parapet side walls + repeating angled buttresses
+  const wallMat = new THREE.MeshStandardMaterial({ color: colWall, roughness: 0.72, metalness: 0.15 });
+  for (const side of [-1, 1]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.35, totalLen), wallMat);
+    wall.position.set(side * (ROAD_HALF + 0.7), 0.675, midZ);
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    scene.add(wall);
+  }
+  const buttGeo = new THREE.BoxGeometry(0.65, 1.65, 0.9);
+  const buttCount = Math.floor(totalLen / 5.5) * 2;
+  const butts = new THREE.InstancedMesh(buttGeo, wallMat, buttCount);
+  let bi = 0;
+  for (let z = START_Z + 6; z > BASE_Z - 4 && bi + 1 < buttCount; z -= 5.5) {
+    for (const side of [-1, 1]) {
+      dummy.position.set(side * (ROAD_HALF + 1.1), 0.82, z);
+      dummy.updateMatrix();
+      butts.setMatrixAt(bi++, dummy.matrix);
+    }
+  }
+  butts.count = bi;
+  butts.castShadow = true;
+  scene.add(butts);
+
+  // Zone boundary arches counting DOWN toward Zone Zero (ZONE 10 → ZONE 01)
+  const archBarGeo = new THREE.BoxGeometry(ROAD_HALF * 2 + 2.4, 0.45, 0.6);
+  const archPostGeo = new THREE.BoxGeometry(0.75, 4.4, 0.85);
+  const signGeo = new THREE.PlaneGeometry(3.4, 0.85);
+  for (let zIdx = 1; zIdx <= ZONES; zIdx++) {
+    const gz = START_Z - (zIdx - 1) * ZONE_LEN - 4;
+    const zoneLabel = ZONES - zIdx + 1;
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(archPostGeo, wallMat);
+      post.position.set(side * (ROAD_HALF + 0.85), 2.2, gz);
+      post.castShadow = true;
+      scene.add(post);
+    }
+    const bar = new THREE.Mesh(archBarGeo, wallMat);
+    bar.position.set(0, 4.35, gz);
+    bar.castShadow = true;
+    scene.add(bar);
+
+    const sign = new THREE.Mesh(signGeo, new THREE.MeshBasicMaterial({ map: makeZoneSignTexture(zoneLabel) }));
+    sign.position.set(0, 4.35, gz + 0.34);
+    scene.add(sign);
+  }
+
+  // Alien Base citadel at the far end of Zone 10
+  alienBase = new THREE.Group();
+  alienBase.position.set(0, 0, BASE_Z);
+  const baseWall = new THREE.Mesh(
+    new THREE.BoxGeometry(ROAD_HALF * 2 + 2.6, 4.2, 3.6),
+    new THREE.MeshStandardMaterial({ color: isDark ? colMagenta.clone().lerp(colBg, 0.55) : colMagenta.clone().lerp(colFg, 0.4), roughness: 0.45, metalness: 0.35 }),
+  );
+  baseWall.position.set(0, 2.1, -1.2);
+  baseWall.castShadow = true;
+  alienBase.add(baseWall);
+
+  baseCore = new THREE.Mesh(
+    new THREE.OctahedronGeometry(1.65, 1),
+    new THREE.MeshStandardMaterial({ color: colRed, emissive: colRed, emissiveIntensity: isDark ? 1.4 : 0.4, roughness: 0.2 }),
+  );
+  baseCore.position.set(0, 2.6, 0.6);
+  alienBase.add(baseCore);
+
+  basePylons = [];
+  for (const sx of [-4.2, 4.2]) {
+    const pylon = new THREE.Mesh(
+      new THREE.ConeGeometry(0.95, 5.4, 6),
+      new THREE.MeshStandardMaterial({ color: colMagenta, emissive: colMagenta, emissiveIntensity: isDark ? 0.5 : 0.1, roughness: 0.35 }),
+    );
+    pylon.position.set(sx, 2.7, 0.2);
+    pylon.castShadow = true;
+    alienBase.add(pylon);
+    basePylons.push(pylon);
+  }
+  scene.add(alienBase);
+
+  // Player Vorton (scaled up slightly + crisp ground ring so it's unmistakable at a glance)
+  const v = makeVortonMesh(false);
+  player = v.group;
+  player.scale.setScalar(1.22);
+  playerDome = v.dome;
+  playerBeacon = v.ring;
+  playerMuFlash = v.muzzle;
+  const pHalo = new THREE.Mesh(
+    new THREE.RingGeometry(0.76, 0.92, 24),
+    new THREE.MeshBasicMaterial({ color: colCyan, side: THREE.DoubleSide, transparent: true, opacity: isDark ? 0.75 : 0.65 }),
+  );
+  pHalo.rotation.x = -Math.PI / 2;
+  pHalo.position.y = 0.04;
+  player.add(pHalo);
+  scene.add(player);
+
+  // Auto-Vortons: 4 live replicas lined up single-file directly behind the Lasertron pushing it!
+  autoVortons = [];
+  for (let i = 0; i < MAX_VORTONS - 1; i++) {
+    const av = makeVortonMesh(false);
+    av.group.scale.setScalar(1.22);
+    av.group.rotation.y = Math.PI;
+    scene.add(av.group);
+    autoVortons.push({ mesh: av.group, alive: true, x: 0, z: START_Z + 1 + i * 1.95, r: 0.78 });
+  }
+
+  // Lasertron
+  const lt = makeLasertronMesh();
+  lasertron = lt.group;
+  lasertronCore = lt.core;
+  lasertronBeacon = lt.beacon;
+  scene.add(lasertron);
+
+  // Dynamic group for per-round entities
+  worldGroup = new THREE.Group();
+  scene.add(worldGroup);
+
+  // Particle Points pool
+  partPos = new Float32Array(MAX_PARTS * 3);
+  partCol = new Float32Array(MAX_PARTS * 3);
+  partGeo = new THREE.BufferGeometry();
+  partGeo.setAttribute('position', new THREE.BufferAttribute(partPos, 3));
+  partGeo.setAttribute('color', new THREE.BufferAttribute(partCol, 3));
+  for (let i = 0; i < MAX_PARTS; i++) {
+    partPool.push({ x: 0, y: -100, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, r: 1, g: 1, b: 1 });
+    partPos[i * 3 + 1] = -100;
+  }
+  partPoints = new THREE.Points(partGeo, new THREE.PointsMaterial({ size: 0.42, vertexColors: true, transparent: true, opacity: 0.95 }));
+  partPoints.frustumCulled = false;
+  scene.add(partPoints);
+}
+
+function resized() {
+  const aspect = innerWidth / Math.max(1, innerHeight);
+  // Adjust camera distance so both parapets stay comfortably framed on narrow or wide windows
+  const scale = aspect < 1.35 ? 1.35 / aspect : 1;
+  camOffset.set(9.2 * scale, 16.0 * scale, 13.4 * scale);
+  if (composer) composer.setSize(innerWidth, innerHeight);
+  if (bloomPass) bloomPass.resolution.set(innerWidth, innerHeight);
+}
+
+// Helpers to spawn zone obstacles & enemies
+function addBarrel(x, z) {
+  const g = new THREE.Group();
+  const cyl = new THREE.Mesh(GEO.barrel, MAT.barrel);
+  cyl.position.y = 0.62;
+  cyl.castShadow = true;
+  cyl.receiveShadow = true;
+  g.add(cyl);
+  const cap = new THREE.Mesh(GEO.barrelCap, MAT.barrelTop);
+  cap.position.y = 1.24;
+  g.add(cap);
+  g.position.set(x, 0, z);
+  worldGroup.add(g);
+  barrels.push({ mesh: g, x, z, r: 0.66, vx: 0, vz: 0, pushable: true, hp: Infinity, tiers: [] });
+}
+
+// Multi-tier dismantling blockage: requires multiple laser hits, visibly losing a tier per hit!
+function addBarricade(x, z, tierCount = 3) {
+  const g = new THREE.Group();
+  const tiers = [];
+  for (let i = 0; i < tierCount; i++) {
+    const w = 1.45 - i * 0.14;
+    const tier = new THREE.Mesh(
+      new THREE.BoxGeometry(w, 0.44, w),
+      i % 2 === 0 ? MAT.barrel : MAT.vortonDark,
+    );
+    tier.position.y = 0.22 + i * 0.46;
+    tier.castShadow = true;
+    tier.receiveShadow = true;
+    g.add(tier);
+    tiers.push(tier);
+  }
+  g.position.set(x, 0, z);
+  worldGroup.add(g);
+  barrels.push({ mesh: g, x, z, r: 0.78, vx: 0, vz: 0, pushable: false, hp: tierCount, maxHp: tierCount, tiers, alive: true });
+}
+
+function addMine(x, z) {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(GEO.mineBase, MAT.mineBase);
+  base.position.y = 0.13;
+  base.castShadow = true;
+  g.add(base);
+  const dome = new THREE.Mesh(GEO.mineDome, MAT.mineGlow);
+  dome.position.y = 0.25;
+  g.add(dome);
+  g.position.set(x, 0, z);
+  worldGroup.add(g);
+  mines.push({ mesh: g, dome, x, z, r: 0.56, alive: true, phase: random() * Math.PI * 2 });
+}
+
+function addEnemy(kind, x, z, opts = {}) {
+  const g = new THREE.Group();
+  let mainMesh, spinner = null;
+  if (kind === 'orb') {
+    // Spiked plasma orb with twin gyroscopic rings
+    mainMesh = new THREE.Mesh(GEO.orb, MAT.enemyOrb);
+    mainMesh.position.y = 0.78;
+    mainMesh.castShadow = true;
+    g.add(mainMesh);
+    spinner = new THREE.Group();
+    spinner.position.y = 0.78;
+    const r1 = new THREE.Mesh(GEO.orbRing, MAT.enemyHeavy);
+    const r2 = new THREE.Mesh(GEO.orbRing, MAT.enemyHeavy);
+    r2.rotation.y = Math.PI / 2;
+    r2.rotation.x = Math.PI / 3;
+    spinner.add(r1, r2);
+    g.add(spinner);
+  } else if (kind === 'rover') {
+    // Indestructible armoured juggernaut — deflects lasers, must be blocked with barrels!
+    mainMesh = new THREE.Mesh(GEO.rover, MAT.enemyRover);
+    mainMesh.position.y = 0.42;
+    mainMesh.castShadow = true;
+    g.add(mainMesh);
+    const bumper = new THREE.Mesh(GEO.roverBumper, MAT.vortonDark);
+    bumper.position.y = 0.36;
+    g.add(bumper);
+    spinner = new THREE.Mesh(GEO.roverCap, MAT.ltBeaconBlock);
+    spinner.position.y = 0.98;
+    g.add(spinner);
+  } else if (kind === 'heavy') {
+    // Armoured alien sentinel with twin forward plasma prongs & dorsal crest
+    mainMesh = new THREE.Mesh(GEO.enemyPyra, MAT.enemyHeavy);
+    mainMesh.position.y = 0.74;
+    mainMesh.castShadow = true;
+    g.add(mainMesh);
+    const under = new THREE.Mesh(GEO.enemyUnder, MAT.vortonDark);
+    under.position.y = 0.42;
+    g.add(under);
+    const crest = new THREE.Mesh(GEO.enemyCrest, MAT.enemyHeavy);
+    crest.position.y = 1.25;
+    g.add(crest);
+    for (const sx of [-0.46, 0.46]) {
+      const prong = new THREE.Mesh(GEO.enemyProng, MAT.vortonDark);
+      prong.position.set(sx, 0.64, 0.42);
+      g.add(prong);
+    }
+    const eye = new THREE.Mesh(GEO.enemyEye, MAT.ltCore);
+    eye.position.set(0, 0.78, 0.36);
+    g.add(eye);
+  } else if (kind === 'seeker') {
+    // Classic Highway Encounter tracking mine: drifts toward Vorton or Auto-Vortons until shot or blocked!
+    mainMesh = new THREE.Mesh(GEO.mineBase, MAT.enemyHeavy);
+    mainMesh.position.y = 0.24;
+    mainMesh.castShadow = true;
+    g.add(mainMesh);
+    spinner = new THREE.Mesh(GEO.roverCap, MAT.mineGlow);
+    spinner.position.y = 0.62;
+    g.add(spinner);
+  } else {
+    // Alien scout saucer with twin swept wing-fins, glowing eye, and hover halo
+    mainMesh = new THREE.Mesh(GEO.enemyPyra, MAT.enemyScout);
+    mainMesh.position.y = 0.76;
+    mainMesh.castShadow = true;
+    g.add(mainMesh);
+    const under = new THREE.Mesh(GEO.enemyUnder, MAT.vortonDark);
+    under.position.y = 0.44;
+    g.add(under);
+    const fins = new THREE.Mesh(GEO.enemyFin, MAT.enemyScout);
+    fins.position.y = 0.66;
+    g.add(fins);
+    const eye = new THREE.Mesh(GEO.enemyEye, MAT.mineGlow);
+    eye.position.y = 1.0;
+    g.add(eye);
+    spinner = new THREE.Mesh(GEO.enemyRing, MAT.vortonDark);
+    spinner.position.y = 0.36;
+    g.add(spinner);
+  }
+  g.position.set(x, 0, z);
+  worldGroup.add(g);
+  const baseMat = kind === 'orb' ? MAT.enemyOrb : (kind === 'rover' ? MAT.enemyRover : ((kind === 'heavy' || kind === 'seeker') ? MAT.enemyHeavy : MAT.enemyScout));
+  enemies.push({
+    kind, mesh: g, mainMesh, spinner, baseMat,
+    x, z, r: kind === 'rover' ? 0.8 : (kind === 'seeker' ? 0.62 : 0.74),
+    hp: kind === 'rover' ? Infinity : (kind === 'heavy' ? 3 : 1),
+    vx: opts.vx ?? (kind === 'orb' ? (random() < 0.5 ? 4.8 : -4.8) : (kind === 'rover' ? 2.8 : (kind === 'seeker' ? 0 : 3.0))),
+    vz: opts.vz ?? (kind === 'orb' ? 3.2 : (kind === 'rover' ? 1.8 : 0)),
+    minZ: opts.minZ ?? z - 5,
+    maxZ: opts.maxZ ?? z + 5,
+    fireTimer: opts.fireTimer ?? 1.4,
+    flashTimer: 0,
+    alive: true,
+    phase: Math.abs(z) * 0.37,
+  });
+}
+
+function addTurret(side, z, period = 3.6, offset = 0) {
+  const g = new THREE.Group();
+  const x = side * (ROAD_HALF - 0.15);
+  const body = new THREE.Mesh(GEO.turretBody, MAT.turret);
+  body.position.y = 0.65;
+  body.castShadow = true;
+  g.add(body);
+  const lens = new THREE.Mesh(GEO.turretLens, MAT.mineGlow);
+  lens.position.set(-side * 0.45, 0.68, 0);
+  g.add(lens);
+  g.position.set(x, 0, z);
+  worldGroup.add(g);
+
+  const beam = new THREE.Mesh(GEO.beam, MAT.beam);
+  beam.position.set(0, 0.68, z);
+  worldGroup.add(beam);
+
+  turrets.push({
+    mesh: g, body, beam, side, x, z, hp: 2, alive: true,
+    period, timer: offset, active: false, flashTimer: 0,
+    beamEndX: -side * ROAD_HALF,
+  });
+}
+
+function buildZones() {
+  // 10 handcrafted-feel escalating zones counting down from Zone 10 to Zone 01 (Alien Base = Zone 00)
+  for (let zone = 1; zone <= ZONES; zone++) {
+    const zStart = START_Z - (zone - 1) * ZONE_LEN - 6;
+    const zMid = zStart - 9;
+    const zFar = zStart - 16;
+
+    if (zone === 1) {
+      // Zone 10 (opening): 1 pushable barrel, 1 dismantling barricade, 1 scout
+      addBarrel(0, zStart - 5);
+      addBarricade(-2.6, zMid - 1, 3);
+      addEnemy('scout', 2.4, zFar + 1, { vx: 2.3, fireTimer: 2.2 });
+    } else if (zone === 2) {
+      // Zone 09: Multi-tier barricade + landmines + first Seeker + scout
+      addBarricade(0, zStart - 3.5, 3);
+      addBarrel(2.2, zStart - 3.5);
+      addMine(-2.4, zMid);
+      addMine(0, zMid - 3);
+      addMine(2.4, zMid);
+      addEnemy('seeker', 3.4, zFar + 2);
+      addEnemy('scout', -2.8, zFar, { vx: 3.1 });
+    } else if (zone === 3) {
+      // Zone 08: Twin scouts + barrel chicane + dismantling block + seeker
+      addBarrel(0, zStart - 4);
+      addBarricade(-1.8, zMid, 4);
+      addBarrel(0.3, zMid - 3.5);
+      addMine(2.8, zStart - 6);
+      addMine(-2.8, zMid - 4);
+      addEnemy('scout', -2.2, zMid - 1, { vx: 3.4 });
+      addEnemy('heavy', 2.6, zFar - 1, { vx: -3.3 });
+      addEnemy('seeker', -3.2, zFar - 2);
+    } else if (zone === 4) {
+      // Zone 07: Laser turret + cover barrel + first indestructible Armoured Rover + heavy
+      addBarrel(-2.2, zStart - 4);
+      addTurret(1, zMid - 1, 3.2, 0.4);
+      addBarricade(0, zFar + 1, 4);
+      addEnemy('rover', 2.2, zStart - 6, { vx: -2.8, vz: 1.9, minZ: zMid + 1, maxZ: zStart - 2 });
+      addEnemy('heavy', -2.0, zFar - 2, { vx: 3.2 });
+    } else if (zone === 5) {
+      // Zone 06: Minefield corridor + turret + twin seekers + heavy
+      addBarricade(0, zStart - 3, 4);
+      addMine(-2.6, zStart - 7);
+      addMine(0, zStart - 8);
+      addMine(2.6, zStart - 7);
+      addTurret(-1, zMid - 3, 2.9, 1.0);
+      addBarrel(2.4, zMid - 1);
+      addEnemy('seeker', -3.4, zMid);
+      addEnemy('seeker', 3.4, zFar + 2);
+      addEnemy('heavy', -3.0, zFar - 3, { vx: 3.4 });
+    } else if (zone === 6) {
+      // Zone 05: CLASSIC TRIPLE OUT-OF-PHASE SWEEPER GAUNTLET!
+      // Three indestructible Armoured Rovers sweeping left-to-right just out of phase;
+      // push the flanking barrels into their tracks to pin them against the kerbs!
+      addBarrel(-3.8, zStart - 2.5);
+      addBarrel(3.8, zStart - 6.5);
+      addBarrel(-3.8, zMid - 2.5);
+      addEnemy('rover', -3.6, zStart - 5.5, { vx: 3.6, vz: 0 });
+      addEnemy('rover', 0.4, zMid - 0.5, { vx: -3.9, vz: 0 });
+      addEnemy('rover', 3.4, zFar + 1.5, { vx: -3.4, vz: 0 });
+      addBarricade(0, zFar - 2.5, 3);
+    } else if (zone === 7) {
+      // Zone 04: Alternating dual turrets + cover barrels + 5-tier barricade + rover + heavy
+      addBarrel(-2.6, zStart - 3);
+      addTurret(-1, zStart - 7, 2.8, 0.0);
+      addBarrel(2.5, zMid - 1);
+      addTurret(1, zMid - 5, 2.8, 1.4);
+      addBarricade(0, zFar, 5);
+      addEnemy('rover', -2.0, zMid - 2, { vx: 3.1, vz: 1.7, minZ: zFar + 1, maxZ: zStart - 4 });
+      addEnemy('heavy', 0, zFar - 3, { vx: 3.6 });
+      addMine(-1.8, zFar - 1);
+    } else if (zone === 8) {
+      // Zone 03: Heavy mine cluster + bouncing orbs + seekers + heavy
+      addBarricade(0, zStart - 3, 4);
+      addMine(-2.8, zStart - 6);
+      addMine(2.8, zStart - 6);
+      addMine(0, zMid - 1);
+      addMine(-1.6, zMid - 3.2);
+      addMine(1.6, zMid - 3.2);
+      addEnemy('orb', 2.5, zMid - 2, { vx: -5.1, vz: 3.3, minZ: zFar - 3, maxZ: zStart - 3 });
+      addEnemy('seeker', -3.5, zMid - 2);
+      addEnemy('seeker', 3.5, zFar);
+      addEnemy('heavy', -2.2, zFar - 1, { vx: 3.8 });
+    } else if (zone === 9) {
+      // Zone 02: Alien blockade: twin turrets, double 4-tier barricades, rover, orb & heavy
+      addBarricade(-1.0, zStart - 3, 4);
+      addBarricade(1.0, zStart - 3, 4);
+      addTurret(1, zStart - 8, 2.6, 0.3);
+      addBarrel(-2.5, zMid - 1);
+      addTurret(-1, zMid - 5, 2.6, 1.6);
+      addMine(0, zMid - 2.5);
+      addEnemy('rover', 2.2, zMid - 2, { vx: -3.2, vz: 2.1, minZ: zFar - 2, maxZ: zStart - 4 });
+      addEnemy('orb', -2.0, zFar - 1, { vx: 5.2, vz: -3.2, minZ: zFar - 3, maxZ: zMid });
+      addEnemy('heavy', 0, zFar - 2, { vx: 3.9 });
+    } else {
+      // Zone 01: Final gauntlet to Zone Zero (Alien Base)
+      addBarricade(0, zStart - 3, 5);
+      addBarrel(-1.9, zStart - 3.2);
+      addBarrel(1.9, zStart - 3.2);
+      addTurret(-1, zMid, 2.5, 0.2);
+      addTurret(1, zMid - 4, 2.5, 1.45);
+      addMine(-2.6, zMid - 2);
+      addMine(0, zMid - 6);
+      addMine(2.6, zMid - 2);
+      addEnemy('rover', -2.2, zMid - 2, { vx: 3.3, vz: 2.0, minZ: BASE_Z + 6, maxZ: zStart - 4 });
+      addEnemy('heavy', -2.4, zFar + 1, { vx: 4.0 });
+      addEnemy('heavy', 2.4, zFar - 2, { vx: -4.0 });
+      addEnemy('orb', 0, zFar - 1, { vx: 5.4, vz: 3.4, minZ: BASE_Z + 5, maxZ: zMid });
+      addEnemy('seeker', 3.4, zFar - 2);
+    }
+  }
+}
+
+const VORTON_SVG = `<svg viewBox="0 0 14 18" width="14" height="18" fill="currentColor"><path d="M3,6 A4,4 0 0,1 11,6 Z"/><rect x="2" y="6.5" width="10" height="2" rx="1"/><polygon points="2.5,9.5 11.5,9.5 13,16 1,16"/><rect x="0.5" y="16" width="13" height="1.8" rx="0.9"/></svg>`;
+
+function updateHud() {
+  const progressed = Math.min(ZONES, Math.max(0, Math.floor((START_Z - laserZ) / ZONE_LEN)));
+  const zoneNum = Math.max(0, ZONES - progressed);
+  $('zone').textContent = String(zoneNum).padStart(2, '0');
+
+  const liveAutos = autoVortons.filter(a => a.alive).length;
+  vortonsLeft = (vortonAlive ? 1 : 0) + liveAutos;
+  const row = $('vorton-row');
+  let html = '';
+  for (let i = 0; i < MAX_VORTONS; i++) {
+    let cls = 'lost';
+    if (i === 0 && vortonAlive) cls = 'active';
+    else if (i > 0 && i <= liveAutos) cls = 'auto';
+    else if (!vortonAlive && i < liveAutos) cls = 'auto';
+    html += `<span class="v-pip ${cls}">${VORTON_SVG}</span>`;
+  }
+  row.innerHTML = html;
+
+  const mins = Math.floor(Math.max(0, timeLeft) / 60);
+  const secs = Math.floor(Math.max(0, timeLeft) % 60);
+  $('timer').textContent = `${mins}:${String(secs).padStart(2, '0')}`;
+  const st = $('hud-status');
+  if (laserDetonating) {
+    st.textContent = 'ARMING AT ZONE 00!';
+    st.className = 'base';
+  } else if (liveAutos === 0) {
+    st.textContent = laserBlocked ? 'LASERTRON BLOCKED' : (playerPushing ? 'PUSHING LASERTRON' : 'LAST VORTON — PUSH!');
+    st.className = playerPushing && !laserBlocked ? 'moving' : 'blocked';
+  } else if (laserBlocked) {
+    st.textContent = 'CONVOY HELD';
+    st.className = 'blocked';
+  } else {
+    st.textContent = 'CONVOY ADVANCING';
+    st.className = 'moving';
+  }
+}
+
+function reset() {
+  while (worldGroup.children.length) worldGroup.remove(worldGroup.children[0]);
+  barrels = []; mines = []; enemies = []; turrets = []; bolts = [];
+  for (let i = 0; i < MAX_PARTS; i++) { partPool[i].life = 0; partPos[i * 3 + 1] = -100; }
+  partGeo.attributes.position.needsUpdate = true;
+
+  score = 0;
+  vortonsLeft = MAX_VORTONS;
+  timeLeft = MISSION_TIME;
+  lowestZone = ZONES;
+  laserZ = START_Z - 1.5;
+  laserBlocked = false;
+  laserDetonating = false;
+  detonateTimer = 0;
+
+  vortonPos.set(0, 0, laserZ - 3.2);
+  vortonVel.set(0, 0, 0);
+  vortonYaw = Math.PI;
+  vortonAlive = true;
+  respawnTimer = 0;
+  invulnTimer = 1.4;
+  fireCooldown = 0;
+  camZ = vortonPos.z;
+
+  player.visible = true;
+  player.position.copy(vortonPos);
+  player.rotation.set(0, vortonYaw, 0);
+  playerMuFlash.visible = false;
+
+  lasertron.visible = true;
+  lasertron.position.set(0, 0, laserZ);
+  lasertronBeacon.material = MAT.ltBeaconMove;
+
+  // Line all 4 Auto-Vortons up in single file right behind the Lasertron!
+  for (let i = 0; i < autoVortons.length; i++) {
+    const av = autoVortons[i];
+    av.alive = true;
+    av.x = 0;
+    av.z = laserZ + 2.05 + i * 1.95;
+    av.mesh.visible = true;
+    av.mesh.position.set(0, 0, av.z);
+  }
+
+  alienBase.visible = true;
+  baseCore.visible = true;
+  baseCore.scale.setScalar(1);
+
+  buildZones();
+  updateHud();
+}
+
+function fireBolt(fromPlayer, x, z, dx, dz) {
+  const len = Math.hypot(dx, dz) || 1;
+  const vx = (dx / len) * (fromPlayer ? 26 : 14.5);
+  const vz = (dz / len) * (fromPlayer ? 26 : 14.5);
+  const mesh = new THREE.Mesh(GEO.bolt, fromPlayer ? MAT.laserPlayer : MAT.laserEnemy);
+  mesh.position.set(x, 0.72, z);
+  mesh.rotation.y = Math.atan2(vx, vz);
+  worldGroup.add(mesh);
+  bolts.push({ mesh, fromPlayer, x, z, vx, vz, life: fromPlayer ? 0.9 : 2.1 });
+}
+
+function detonateMine(mine) {
+  if (!mine.alive) return;
+  mine.alive = false;
+  worldGroup.remove(mine.mesh);
+  score += 30;
+  shake = Math.max(shake, 0.35);
+  spawnParticles(mine.x, 0.5, mine.z, PALETTE.red, 26, 9, 0.65);
+  spawnParticles(mine.x, 0.6, mine.z, PALETTE.yellow, 14, 6, 0.45);
+  noise(0.32, 0.24, 520);
+  sound(140, 0.22, 'sawtooth', 42, 0.14);
+
+  // Chain-detonate nearby mines and damage nearby enemies
+  for (const other of mines) {
+    if (other.alive && Math.hypot(other.x - mine.x, other.z - mine.z) < 3.1) detonateMine(other);
+  }
+  for (const e of enemies) {
+    if (e.alive && Math.hypot(e.x - mine.x, e.z - mine.z) < 2.8) killEnemy(e);
+  }
+  if (vortonAlive && invulnTimer <= 0 && Math.hypot(vortonPos.x - mine.x, vortonPos.z - mine.z) < 2.2) {
+    killVorton('Caught in a mine blast');
+  }
+  for (const av of autoVortons) {
+    if (av.alive && Math.hypot(av.x - mine.x, av.z - mine.z) < 2.2) killAutoVorton(av);
+  }
+}
+
+function killEnemy(e) {
+  if (!e.alive) return;
+  e.alive = false;
+  worldGroup.remove(e.mesh);
+  score += e.kind === 'heavy' ? 150 : (e.kind === 'orb' ? 100 : 60);
+  shake = Math.max(shake, 0.25);
+  spawnParticles(e.x, 0.8, e.z, e.kind === 'orb' ? PALETTE.yellow : PALETTE.magenta, 24, 8, 0.6);
+  noise(0.24, 0.2, 850);
+  sound(280, 0.18, 'square', 65, 0.12);
+}
+
+function killAutoVorton(av) {
+  if (!av.alive || laserDetonating) return;
+  av.alive = false;
+  av.mesh.visible = false;
+  shake = Math.max(shake, 0.45);
+  spawnParticles(av.x, 0.7, av.z, PALETTE.accent, 28, 9, 0.7);
+  spawnParticles(av.x, 0.7, av.z, PALETTE.orange, 18, 6, 0.55);
+  noise(0.42, 0.26, 460);
+  sound(260, 0.28, 'sawtooth', 50, 0.14);
+  updateHud();
+}
+
+function killVorton(reason) {
+  if (!vortonAlive || invulnTimer > 0 || laserDetonating) return;
+  vortonAlive = false;
+  player.visible = false;
+  shake = 0.6;
+  spawnParticles(vortonPos.x, 0.7, vortonPos.z, PALETTE.cyan, 36, 10, 0.8);
+  spawnParticles(vortonPos.x, 0.7, vortonPos.z, PALETTE.orange, 22, 7, 0.65);
+  noise(0.55, 0.3, 420);
+  sound(320, 0.35, 'sawtooth', 55, 0.16);
+
+  const nextAuto = autoVortons.find(a => a.alive);
+  updateHud();
+  if (!nextAuto) {
+    return endRound(false, { title: 'VORTONS LOST', detail: `${reason} — reached Zone ${String(lowestZone).padStart(2, '0')}` });
+  }
+  respawnTimer = 0.65;
+}
+
+function update(dt) {
+  // Mission countdown
+  if (!laserDetonating) {
+    timeLeft -= dt;
+    if (timeLeft <= 0) {
+      timeLeft = 0;
+      updateHud();
+      noise(0.6, 0.28, 350);
+      return endRound(false, { title: 'TIME EXPIRED', detail: `Convoy reached Zone ${String(lowestZone).padStart(2, '0')}` });
+    }
+  }
+
+  // Victory detonation sequence at Zone Zero (Alien Base)
+  if (laserDetonating) {
+    detonateTimer -= dt;
+    shake = Math.max(shake, 0.22);
+    if (random() < dt * 14) {
+      spawnParticles((random() - 0.5) * 6, 1 + random() * 3, BASE_Z + 0.5, PALETTE.yellow, 14, 9, 0.6);
+      sound(180 + (1.3 - detonateTimer) * 520, 0.08, 'sawtooth', 900, 0.08);
+    }
+    if (detonateTimer <= 0) {
+      baseCore.visible = false;
+      lasertron.visible = false;
+      shake = 0.9;
+      spawnParticles(0, 2.2, BASE_Z + 0.5, PALETTE.red, 70, 14, 1.1);
+      spawnParticles(0, 2.2, BASE_Z + 0.5, PALETTE.yellow, 50, 11, 0.95);
+      noise(0.85, 0.35, 380);
+      sound(523, 0.16, 'triangle', 784, 0.15);
+      const timeBonus = Math.floor(timeLeft) * 10;
+      const vortonBonus = vortonsLeft * 250;
+      score += 1000 + timeBonus + vortonBonus;
+      updateHud();
+      return endRound(true, {
+        title: 'ZONE ZERO CLEARED',
+        detail: `Base destroyed! +${timeBonus} time bonus, +${vortonBonus} Vorton bonus`,
+      });
+    }
+    updateHud();
+    return;
+  }
+
+  // Promote the front-most live Auto-Vorton directly out of the convoy when lead Vorton dies
+  if (!vortonAlive) {
+    respawnTimer -= dt;
+    if (respawnTimer <= 0) {
+      const nextAuto = autoVortons.find(a => a.alive);
+      if (!nextAuto) {
+        return endRound(false, { title: 'VORTONS LOST', detail: `Convoy destroyed at Zone ${String(lowestZone).padStart(2, '0')}` });
+      }
+      nextAuto.alive = false;
+      nextAuto.mesh.visible = false;
+      vortonAlive = true;
+      player.visible = true;
+      vortonPos.set(1.9, 0, nextAuto.z);
+      vortonVel.set(0, 0, 0);
+      vortonYaw = Math.PI;
+      invulnTimer = 2.0;
+      sound(440, 0.14, 'triangle', 880, 0.12);
+    }
+  } else {
+    invulnTimer = Math.max(0, invulnTimer - dt);
+    fireCooldown = Math.max(0, fireCooldown - dt);
+    scrapeCooldown = Math.max(0, scrapeCooldown - dt);
+
+    const speed = 8.4;
+    if (steeringMode === 'tank') {
+      // Classic 1985 MTX512/Spectrum steering: Left/Right rotate, Up/Down thrust/reverse
+      const turn = (isHeld('left') ? 1 : 0) - (isHeld('right') ? 1 : 0);
+      const thrust = (isHeld('up') ? 1 : 0) - (isHeld('down') ? 1 : 0);
+      vortonYaw += turn * 3.8 * dt;
+      const tx = Math.sin(vortonYaw) * thrust * speed;
+      const tz = Math.cos(vortonYaw) * thrust * speed;
+      vortonVel.x = THREE.MathUtils.damp(vortonVel.x, tx, 14, dt);
+      vortonVel.z = THREE.MathUtils.damp(vortonVel.z, tz, 14, dt);
+    } else {
+      // Direct 8-way steering: Up = -Z (down highway), Down = +Z, Left = -X, Right = +X
+      const ix = (isHeld('right') ? 1 : 0) - (isHeld('left') ? 1 : 0);
+      const iz = (isHeld('down') ? 1 : 0) - (isHeld('up') ? 1 : 0);
+      if (ix || iz) {
+        const len = Math.hypot(ix, iz);
+        const tx = (ix / len) * speed, tz = (iz / len) * speed;
+        vortonVel.x = THREE.MathUtils.damp(vortonVel.x, tx, 16, dt);
+        vortonVel.z = THREE.MathUtils.damp(vortonVel.z, tz, 16, dt);
+        const targetYaw = Math.atan2(ix, iz);
+        let diff = targetYaw - vortonYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        vortonYaw += diff * Math.min(1, dt * 16);
+      } else {
+        vortonVel.x = THREE.MathUtils.damp(vortonVel.x, 0, 14, dt);
+        vortonVel.z = THREE.MathUtils.damp(vortonVel.z, 0, 14, dt);
+      }
+    }
+
+    vortonPos.x += vortonVel.x * dt;
+    vortonPos.z += vortonVel.z * dt;
+
+    // Free scouting up to 3 zones ahead of the Lasertron!
+    const vR = 0.72;
+    vortonPos.x = THREE.MathUtils.clamp(vortonPos.x, -ROAD_HALF + vR, ROAD_HALF - vR);
+    vortonPos.z = THREE.MathUtils.clamp(vortonPos.z, Math.max(BASE_Z + 3.2, laserZ - ZONE_LEN * 3), START_Z + 9);
+
+    // Collide Vorton with Lasertron (solid)
+    const ldx = vortonPos.x - 0, ldz = vortonPos.z - laserZ;
+    const minLX = 0.78 + vR, minLZ = 1.05 + vR;
+    if (Math.abs(ldx) < minLX && Math.abs(ldz) < minLZ) {
+      const ox = minLX - Math.abs(ldx), oz = minLZ - Math.abs(ldz);
+      if (ox < oz) vortonPos.x += (ldx >= 0 ? ox : -ox);
+      else vortonPos.z += (ldz >= 0 ? oz : -oz);
+    }
+
+    // Collide Vorton with live Auto-Vortons in the convoy
+    for (const av of autoVortons) {
+      if (!av.alive) continue;
+      const dx = vortonPos.x - av.x, dz = vortonPos.z - av.z;
+      const d = Math.hypot(dx, dz);
+      const minD = vR + av.r;
+      if (d > 0.0001 && d < minD) {
+        vortonPos.x += (dx / d) * (minD - d);
+        vortonPos.z += (dz / d) * (minD - d);
+      }
+    }
+
+    // Push barrels smoothly (barricades are heavy/immovable until dismantled with laser!)
+    for (const b of barrels) {
+      const dx = b.x - vortonPos.x, dz = b.z - vortonPos.z;
+      const dist = Math.hypot(dx, dz);
+      const minD = vR + b.r;
+      if (dist > 0.0001 && dist < minD) {
+        const nx = dx / dist, nz = dz / dist;
+        const overlap = minD - dist;
+        if (b.pushable) {
+          b.x += nx * overlap * 0.72;
+          b.z += nz * overlap * 0.72;
+          b.vx += nx * 3.2;
+          b.vz += nz * 3.2;
+          vortonPos.x -= nx * overlap * 0.28;
+          vortonPos.z -= nz * overlap * 0.28;
+          if (scrapeCooldown <= 0) {
+            scrapeCooldown = 0.16;
+            noise(0.06, 0.06, 480);
+          }
+        } else {
+          vortonPos.x -= nx * overlap;
+          vortonPos.z -= nz * overlap;
+        }
+      }
+    }
+
+    // Fire plasma laser (Space)
+    if ((isHeld('action') || wasPressed('action')) && fireCooldown <= 0) {
+      fireCooldown = 0.22;
+      const fx = Math.sin(vortonYaw), fz = Math.cos(vortonYaw);
+      fireBolt(true, vortonPos.x + fx * 0.9, vortonPos.z + fz * 0.9, fx, fz);
+      playerMuFlash.visible = true;
+      sound(760, 0.07, 'square', 240, 0.11);
+    } else if (fireCooldown < 0.16) {
+      playerMuFlash.visible = false;
+    }
+  }
+
+  // Barrel & barricade physics
+  for (let i = 0; i < barrels.length; i++) {
+    const b = barrels[i];
+    if (!b.pushable) continue;
+    b.x += b.vx * dt;
+    b.z += b.vz * dt;
+    b.vx = THREE.MathUtils.damp(b.vx, 0, 11, dt);
+    b.vz = THREE.MathUtils.damp(b.vz, 0, 11, dt);
+    b.x = THREE.MathUtils.clamp(b.x, -ROAD_HALF + b.r, ROAD_HALF - b.r);
+    b.z = THREE.MathUtils.clamp(b.z, BASE_Z + 3.5, START_Z + 4);
+
+    for (let j = 0; j < barrels.length; j++) {
+      if (i === j) continue;
+      const o = barrels[j];
+      const dx = o.x - b.x, dz = o.z - b.z;
+      const d = Math.hypot(dx, dz);
+      const minD = b.r + o.r;
+      if (d > 0.0001 && d < minD) {
+        const nx = dx / d, nz = dz / d;
+        if (o.pushable) {
+          const push = (minD - d) * 0.5;
+          b.x -= nx * push; b.z -= nz * push;
+          o.x += nx * push; o.z += nz * push;
+        } else {
+          b.x -= nx * (minD - d); b.z -= nz * (minD - d);
+        }
+      }
+    }
+    // Keep barrels solid against the Lasertron
+    const bldx = b.x, bldz = b.z - laserZ;
+    const bMinX = 0.85 + b.r, bMinZ = 1.1 + b.r;
+    if (Math.abs(bldx) < bMinX && Math.abs(bldz) < bMinZ) {
+      const ox = bMinX - Math.abs(bldx), oz = bMinZ - Math.abs(bldz);
+      if (ox < oz) { b.x += (bldx >= 0 ? ox : -ox); b.vx = 0; }
+      else { b.z += (bldz >= 0 ? oz : -oz); b.vz = 0; }
+    }
+    b.mesh.position.set(b.x, 0, b.z);
+  }
+
+  // Lasertron advance: Auto-Vortons push it automatically; on your LAST Vorton, YOU must push it from behind!
+  const liveAutos = autoVortons.filter(a => a.alive).length;
+  playerPushing = false;
+  if (liveAutos === 0 && vortonAlive) {
+    const behindLT = Math.abs(vortonPos.x) < 1.35 && vortonPos.z > laserZ + 0.85 && vortonPos.z < laserZ + 2.35;
+    if (behindLT && vortonVel.z < -0.4) playerPushing = true;
+  }
+
+  laserBlocked = false;
+  const frontZ = laserZ - 1.55;
+  // Player Vorton can deliberately stand in front of the Lasertron to hold the convoy!
+  if (vortonAlive && Math.abs(vortonPos.x) < 1.35 && vortonPos.z < laserZ && vortonPos.z > frontZ - 0.85) {
+    laserBlocked = true;
+  }
+  if (!laserBlocked) {
+    for (const b of barrels) {
+      if (Math.abs(b.x) < 1.42 && b.z < laserZ && b.z > frontZ - 0.95) { laserBlocked = true; break; }
+    }
+  }
+  if (!laserBlocked) {
+    for (const m of mines) {
+      if (m.alive && Math.abs(m.x) < 1.25 && m.z < laserZ && m.z > frontZ - 1.1) { laserBlocked = true; break; }
+    }
+  }
+  if (!laserBlocked) {
+    for (const e of enemies) {
+      if (e.alive && Math.abs(e.x) < 1.4 && e.z < laserZ && e.z > frontZ - 1.2) { laserBlocked = true; break; }
+    }
+  }
+  if (!laserBlocked) {
+    for (const t of turrets) {
+      if (t.alive && t.active && Math.abs(t.z - (laserZ - 1.3)) < 0.75) {
+        const crossesCentre = t.side > 0 ? t.beamEndX <= 0.6 : t.beamEndX >= -0.6;
+        if (crossesCentre) { laserBlocked = true; break; }
+      }
+    }
+  }
+
+  // Advance if Auto-Vortons are pushing OR the last Vorton is manually pushing from behind
+  const canAdvance = !laserBlocked && (liveAutos > 0 || playerPushing);
+  if (canAdvance) {
+    const convoySpeed = liveAutos > 0 ? 2.15 : 3.2;
+    laserZ -= convoySpeed * dt;
+    if (playerPushing && scrapeCooldown <= 0) {
+      scrapeCooldown = 0.18;
+      noise(0.05, 0.05, 420);
+    }
+    lasertronBeacon.material = MAT.ltBeaconMove;
+    const progressed = Math.min(ZONES, Math.max(0, Math.floor((START_Z - laserZ) / ZONE_LEN)));
+    const curZone = Math.max(0, ZONES - progressed);
+    if (curZone < lowestZone) {
+      lowestZone = curZone;
+      score += 250;
+      sound(523, 0.1, 'triangle', 659, 0.12);
+      setTimeout(() => sound(659, 0.14, 'triangle', 1046, 0.12), 95);
+    }
+    if (laserZ <= BASE_Z + 3.2) {
+      laserDetonating = true;
+      detonateTimer = 1.3;
+      sound(220, 0.4, 'sawtooth', 880, 0.15);
+    }
+  } else {
+    lasertronBeacon.material = MAT.ltBeaconBlock;
+  }
+  lasertron.position.set(0, 0, laserZ);
+
+  // Close ranks: live Auto-Vortons stay lined up directly behind the Lasertron pushing it!
+  let rank = 0;
+  for (const av of autoVortons) {
+    if (!av.alive) continue;
+    const targetZ = laserZ + 2.05 + rank * 1.95;
+    av.z = THREE.MathUtils.damp(av.z, targetZ, 7, dt);
+    av.x = 0;
+    av.mesh.position.set(av.x, 0, av.z);
+    rank++;
+  }
+
+  // Landmines collision with Vorton, Auto-Vortons, and pushed barrels (minesweeper trick!)
+  for (const m of mines) {
+    if (!m.alive) continue;
+    if (vortonAlive && invulnTimer <= 0 && Math.hypot(vortonPos.x - m.x, vortonPos.z - m.z) < 0.72 + m.r) {
+      detonateMine(m);
+      continue;
+    }
+    let tripped = false;
+    for (let bi = barrels.length - 1; bi >= 0; bi--) {
+      const b = barrels[bi];
+      if (!b.pushable) continue;
+      if (Math.hypot(b.x - m.x, b.z - m.z) < b.r + m.r) {
+        // Both the mine and the barrel blow up!
+        spawnParticles(b.x, 0.7, b.z, PALETTE.orange, 26, 9, 0.65);
+        spawnParticles(b.x, 0.7, b.z, PALETTE.yellow, 14, 7, 0.5);
+        worldGroup.remove(b.mesh);
+        barrels.splice(bi, 1);
+        detonateMine(m);
+        tripped = true;
+        break;
+      }
+    }
+    if (tripped) continue;
+    for (const av of autoVortons) {
+      if (av.alive && Math.hypot(av.x - m.x, av.z - m.z) < av.r + m.r) {
+        detonateMine(m);
+        break;
+      }
+    }
+  }
+
+  // Turrets: rhythmic beams that can be blocked by barrels (and can kill Vorton or Auto-Vortons!)
+  for (const t of turrets) {
+    if (!t.alive) continue;
+    if (t.flashTimer > 0) {
+      t.flashTimer -= dt;
+      if (t.flashTimer <= 0) t.body.material = MAT.turret;
+    }
+    t.timer = (t.timer + dt) % t.period;
+    t.active = t.timer < t.period * 0.56;
+    t.beam.visible = t.active;
+    if (!t.active) continue;
+
+    const startX = t.side * (ROAD_HALF - 0.55);
+    let endX = -t.side * ROAD_HALF;
+    for (const b of barrels) {
+      if (Math.abs(b.z - t.z) < b.r + 0.14) {
+        if (t.side > 0 && b.x + b.r < startX && b.x + b.r > endX) endX = b.x + b.r;
+        if (t.side < 0 && b.x - b.r > startX && b.x - b.r < endX) endX = b.x - b.r;
+      }
+    }
+    t.beamEndX = endX;
+    const len = Math.max(0.1, Math.abs(startX - endX));
+    t.beam.scale.set(len, 1, 1);
+    t.beam.position.set((startX + endX) / 2, 0.68, t.z);
+
+    const minX = Math.min(startX, endX), maxX = Math.max(startX, endX);
+    if (vortonAlive && invulnTimer <= 0 && Math.abs(vortonPos.z - t.z) < 0.68 && vortonPos.x > minX - 0.55 && vortonPos.x < maxX + 0.55) {
+      killVorton('Vapourised by a laser turret');
+    }
+    for (const av of autoVortons) {
+      if (av.alive && Math.abs(av.z - t.z) < 0.65 && av.x > minX - 0.5 && av.x < maxX + 0.5) {
+        killAutoVorton(av);
+      }
+    }
+  }
+
+  // Enemies: patrol, bounce, fire when Vorton or convoy is nearby
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    if (e.flashTimer > 0) {
+      e.flashTimer -= dt;
+      if (e.flashTimer <= 0) e.mainMesh.material = e.baseMat;
+    }
+
+    if (Math.abs(e.z - vortonPos.z) > 40 && Math.abs(e.z - laserZ) > 40) continue;
+
+    if (e.kind === 'seeker') {
+      // Homing tracking mine: slowly steers toward nearest Vorton or Auto-Vorton when within 22 units
+      let tx = null, tz = null, bestD = 22;
+      if (vortonAlive) {
+        const d = Math.hypot(vortonPos.x - e.x, vortonPos.z - e.z);
+        if (d < bestD) { bestD = d; tx = vortonPos.x; tz = vortonPos.z; }
+      }
+      for (const av of autoVortons) {
+        if (!av.alive) continue;
+        const d = Math.hypot(av.x - e.x, av.z - e.z);
+        if (d < bestD) { bestD = d; tx = av.x; tz = av.z; }
+      }
+      if (tx !== null) {
+        const d = Math.hypot(tx - e.x, tz - e.z) || 1;
+        e.vx = THREE.MathUtils.damp(e.vx, ((tx - e.x) / d) * 2.9, 4, dt);
+        e.vz = THREE.MathUtils.damp(e.vz, ((tz - e.z) / d) * 2.9, 4, dt);
+      }
+    }
+
+    e.x += e.vx * dt;
+    e.z += e.vz * dt;
+    if (e.x < -ROAD_HALF + e.r) { e.x = -ROAD_HALF + e.r; e.vx = Math.abs(e.vx); }
+    if (e.x > ROAD_HALF - e.r) { e.x = ROAD_HALF - e.r; e.vx = -Math.abs(e.vx); }
+    if (e.kind === 'orb' || (e.kind === 'rover' && e.vz !== 0)) {
+      if (e.z < e.minZ) { e.z = e.minZ; e.vz = Math.abs(e.vz); }
+      if (e.z > e.maxZ) { e.z = e.maxZ; e.vz = -Math.abs(e.vz); }
+    }
+
+    // Bounce off barrels & barricades (enables trapping Armoured Rovers!)
+    for (const b of barrels) {
+      const dx = e.x - b.x, dz = e.z - b.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.001 && d < e.r + b.r) {
+        if (Math.abs(dx) > Math.abs(dz)) e.vx = Math.sign(dx) * Math.abs(e.vx);
+        else e.vz = Math.sign(dz) * Math.abs(e.vz);
+        e.x = b.x + (dx / d) * (e.r + b.r);
+        e.z = b.z + (dz / d) * (e.r + b.r);
+      }
+    }
+    // Bounce off the solid Lasertron (monsters cannot pass through it!)
+    const eldx = e.x, eldz = e.z - laserZ;
+    const eMinX = 0.85 + e.r, eMinZ = 1.1 + e.r;
+    if (Math.abs(eldx) < eMinX && Math.abs(eldz) < eMinZ) {
+      const ox = eMinX - Math.abs(eldx), oz = eMinZ - Math.abs(eldz);
+      if (ox < oz) {
+        const s = eldx >= 0 ? 1 : -1;
+        e.x = s * eMinX;
+        e.vx = s * Math.abs(e.vx);
+      } else {
+        const s = eldz >= 0 ? 1 : -1;
+        e.z = laserZ + s * eMinZ;
+        e.vz = s * Math.abs(e.vz);
+      }
+    }
+    e.mesh.position.set(e.x, 0, e.z);
+
+    // Contact with Vorton or Auto-Vortons in the convoy!
+    if (vortonAlive && invulnTimer <= 0 && Math.hypot(vortonPos.x - e.x, vortonPos.z - e.z) < 0.72 + e.r) {
+      killVorton(e.kind === 'rover' ? 'Crushed by an Armoured Rover' : 'Collided with an alien droid');
+    }
+    for (const av of autoVortons) {
+      if (av.alive && Math.hypot(av.x - e.x, av.z - e.z) < av.r + e.r) {
+        killAutoVorton(av);
+        if (e.kind !== 'rover') killEnemy(e);
+        break;
+      }
+    }
+
+    // Patrol droids fire at Vorton (or at exposed Auto-Vortons if closer!)
+    if ((e.kind === 'scout' || e.kind === 'heavy') && e.alive) {
+      let tx = null, tz = null, bestDist = 17;
+      if (vortonAlive) {
+        const d = Math.hypot(vortonPos.x - e.x, vortonPos.z - e.z);
+        if (d < bestDist) { bestDist = d; tx = vortonPos.x; tz = vortonPos.z; }
+      }
+      for (const av of autoVortons) {
+        if (!av.alive) continue;
+        const d = Math.hypot(av.x - e.x, av.z - e.z);
+        if (d < bestDist) { bestDist = d; tx = av.x; tz = av.z; }
+      }
+      if (tx !== null) {
+        e.fireTimer -= dt;
+        if (e.fireTimer <= 0) {
+          e.fireTimer = e.kind === 'heavy' ? 1.15 : 1.55;
+          fireBolt(false, e.x, e.z, tx - e.x, tz - e.z);
+          sound(260, 0.08, 'sawtooth', 140, 0.07);
+        }
+      }
+    }
+  }
+
+  // Bolts movement & collisions
+  for (let i = bolts.length - 1; i >= 0; i--) {
+    const b = bolts[i];
+    b.x += b.vx * dt;
+    b.z += b.vz * dt;
+    b.life -= dt;
+    b.mesh.position.set(b.x, 0.72, b.z);
+    let hit = b.life <= 0 || Math.abs(b.x) > ROAD_HALF + 0.1 || b.z < BASE_Z + 1 || b.z > START_Z + 10;
+
+    // Solid indestructible Lasertron deflects all laser bolts
+    if (!hit && Math.abs(b.x) < 0.92 && Math.abs(b.z - laserZ) < 1.15) {
+      hit = true;
+      spawnParticles(b.x, 0.75, b.z, PALETTE.yellow, 6, 5, 0.25);
+      sound(680, 0.04, 'triangle', 980, 0.05);
+    }
+
+    // Barrels & multi-tier dismantling barricades
+    if (!hit) {
+      for (let bi = barrels.length - 1; bi >= 0; bi--) {
+        const bar = barrels[bi];
+        if (Math.hypot(b.x - bar.x, b.z - bar.z) < bar.r + 0.16) {
+          hit = true;
+          if (b.fromPlayer && !bar.pushable) {
+            // Dismantle one tier off the top of the barricade!
+            bar.hp--;
+            const topTier = bar.tiers.pop();
+            if (topTier) bar.mesh.remove(topTier);
+            shake = Math.max(shake, 0.16);
+            spawnParticles(bar.x, 0.4 + bar.hp * 0.45, bar.z, PALETTE.orange, 16, 7, 0.45);
+            noise(0.16, 0.18, 650);
+            sound(220 + bar.hp * 70, 0.1, 'square', 110, 0.11);
+            if (bar.hp <= 0) {
+              worldGroup.remove(bar.mesh);
+              barrels.splice(bi, 1);
+              score += 50;
+              spawnParticles(bar.x, 0.5, bar.z, PALETTE.yellow, 20, 8, 0.55);
+            }
+          } else if (b.fromPlayer && bar.pushable) {
+            // Shooting a pushable barrel nudges it cleanly!
+            const blen = Math.hypot(b.vx, b.vz) || 1;
+            bar.vx += (b.vx / blen) * 5.2;
+            bar.vz += (b.vz / blen) * 5.2;
+            spawnParticles(b.x, 0.7, b.z, PALETTE.orange, 6, 4, 0.25);
+            sound(210, 0.05, 'triangle', 130, 0.06);
+          } else {
+            spawnParticles(b.x, 0.7, b.z, PALETTE.orange, 6, 4, 0.25);
+            sound(190, 0.04, 'triangle', 120, 0.05);
+          }
+          break;
+        }
+      }
+    }
+
+    if (!hit && b.fromPlayer) {
+      for (const m of mines) {
+        if (m.alive && Math.hypot(b.x - m.x, b.z - m.z) < m.r + 0.28) {
+          hit = true;
+          detonateMine(m);
+          break;
+        }
+      }
+      if (!hit) {
+        for (const e of enemies) {
+          if (e.alive && Math.hypot(b.x - e.x, b.z - e.z) < e.r + 0.25) {
+            hit = true;
+            if (e.kind === 'rover') {
+              // Indestructible armoured rover deflects laser fire!
+              e.flashTimer = 0.08;
+              e.mainMesh.material = MAT.enemyHit;
+              spawnParticles(b.x, 0.7, b.z, PALETTE.cyan, 10, 6, 0.28);
+              sound(920, 0.05, 'triangle', 1480, 0.08);
+            } else {
+              e.hp--;
+              if (e.hp <= 0) killEnemy(e);
+              else {
+                e.flashTimer = 0.1;
+                e.mainMesh.material = MAT.enemyHit;
+                spawnParticles(b.x, 0.8, b.z, PALETTE.yellow, 8, 5, 0.3);
+                sound(420, 0.06, 'square', 620, 0.09);
+              }
+            }
+            break;
+          }
+        }
+      }
+      if (!hit) {
+        for (const t of turrets) {
+          if (t.alive && Math.hypot(b.x - t.x, b.z - t.z) < 0.85) {
+            hit = true;
+            t.hp--;
+            if (t.hp <= 0) {
+              t.alive = false;
+              worldGroup.remove(t.mesh);
+              worldGroup.remove(t.beam);
+              score += 120;
+              shake = Math.max(shake, 0.3);
+              spawnParticles(t.x, 0.7, t.z, PALETTE.red, 22, 8, 0.55);
+              noise(0.28, 0.22, 700);
+              sound(240, 0.2, 'sawtooth', 60, 0.12);
+            } else {
+              t.flashTimer = 0.1;
+              t.body.material = MAT.enemyHit;
+              spawnParticles(b.x, 0.7, b.z, PALETTE.yellow, 8, 5, 0.3);
+              sound(460, 0.06, 'square', 680, 0.09);
+            }
+            break;
+          }
+        }
+      }
+    } else if (!hit && !b.fromPlayer) {
+      if (vortonAlive && invulnTimer <= 0 && Math.hypot(b.x - vortonPos.x, b.z - vortonPos.z) < 0.82) {
+        hit = true;
+        killVorton('Hit by alien fire');
+      } else {
+        for (const av of autoVortons) {
+          if (av.alive && Math.hypot(b.x - av.x, b.z - av.z) < av.r + 0.18) {
+            hit = true;
+            killAutoVorton(av);
+            break;
+          }
+        }
+      }
+    }
+
+    if (hit) {
+      worldGroup.remove(b.mesh);
+      bolts.splice(i, 1);
+    }
+  }
+
+  updateHud();
+}
+
+function draw(dt) {
+  const t = performance.now() * 0.001;
+
+  // Player visual polish (smooth hover bob, invulnerability blink)
+  if (vortonAlive) {
+    player.position.set(vortonPos.x, Math.sin(t * 7) * 0.04, vortonPos.z);
+    player.rotation.y = vortonYaw;
+    player.visible = invulnTimer <= 0 || Math.floor(t * 14) % 2 === 0;
+  }
+
+  // Subtle hover bob on Auto-Vortons in the convoy
+  for (let i = 0; i < autoVortons.length; i++) {
+    const av = autoVortons[i];
+    if (!av.alive) continue;
+    av.mesh.position.y = Math.sin(t * 6.5 + i * 0.9) * 0.035;
+  }
+
+  // Lasertron core pulse & beacon spin
+  if (lasertron.visible) {
+    lasertronCore.rotation.y = t * 2.4;
+    lasertronBeacon.rotation.y = t * 4.5;
+    lasertronBeacon.position.y = 1.38 + Math.sin(t * 6) * 0.05;
+  }
+
+  // Alien base core spin
+  if (baseCore && baseCore.visible) {
+    baseCore.rotation.y = t * 1.4;
+    baseCore.rotation.x = Math.sin(t * 1.1) * 0.3;
+  }
+
+  // Enemy idle animation & mine pulse
+  if (state !== 'paused') {
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      if (e.kind === 'orb') {
+        e.mainMesh.rotation.y += dt * 2.6;
+        if (e.spinner) { e.spinner.rotation.x += dt * 3.4; e.spinner.rotation.y += dt * 2.8; }
+      } else if (e.kind === 'rover' || e.kind === 'seeker') {
+        if (e.spinner) e.spinner.rotation.y += dt * (e.kind === 'seeker' ? 6.5 : 4.2);
+      } else {
+        e.mesh.rotation.y = Math.sin(t * 2 + e.phase) * 0.35;
+        if (e.spinner) e.spinner.rotation.y += dt * 4.0;
+        e.mesh.position.y = Math.sin(t * 5 + e.phase) * 0.07;
+      }
+    }
+    for (const m of mines) {
+      if (!m.alive) continue;
+      const s = 0.88 + 0.24 * Math.sin(t * 6 + m.phase);
+      m.dome.scale.set(s, s, s);
+    }
+  }
+
+  // Particle integration (runs on every screen so explosions keep flying after endRound)
+  if (state !== 'paused') {
+    let any = false;
+    for (let i = 0; i < MAX_PARTS; i++) {
+      const p = partPool[i];
+      if (p.life <= 0) continue;
+      any = true;
+      p.life -= dt;
+      if (p.life <= 0) {
+        partPos[i * 3 + 1] = -100;
+      } else {
+        p.vy -= 14 * dt;
+        p.x += p.vx * dt;
+        p.y = Math.max(0.08, p.y + p.vy * dt);
+        p.z += p.vz * dt;
+        const fade = p.life / p.maxLife;
+        partPos[i * 3] = p.x; partPos[i * 3 + 1] = p.y; partPos[i * 3 + 2] = p.z;
+        partCol[i * 3] = p.r * fade; partCol[i * 3 + 1] = p.g * fade; partCol[i * 3 + 2] = p.b * fade;
+      }
+    }
+    if (any) {
+      partGeo.attributes.position.needsUpdate = true;
+      partGeo.attributes.color.needsUpdate = true;
+    }
+  }
+
+  // Lock the highway scroll onto the active Vorton so the world moves smoothly around it on its centre line
+  const focusZ = vortonAlive ? (vortonPos.z - 1.4) : (laserZ - 1.4);
+  camZ = vortonAlive ? THREE.MathUtils.damp(camZ, focusZ, 22, dt) : THREE.MathUtils.damp(camZ, focusZ, 7, dt);
+  camera.position.set(camOffset.x, camOffset.y, camZ + camOffset.z);
+  camera.lookAt(0, 0.5, camZ);
+
+  // Move directional light with the camera so shadows stay crisp across all 10 zones
+  sun.position.set(10, 22, camZ + 12);
+  sun.target.position.set(0, 0, camZ);
+}
+
+// =============================================================================
+// THE FRAME, PART TWO: screens, rounds and the loop. Keep it.
+// =============================================================================
+$('best').textContent = best === null ? '—' : formatScore(best);
+
+function show(next) {
+  state = next;
+  for (const id of ['title', 'paused', 'over', 'help']) $(id).classList.toggle('show', id === next || (id === 'over' && next === 'won'));
+}
+
+function startRound() {
+  reset();
+  _stepPressed.clear();               // the key that started the round is not its first move
+  _stepClicks.clear();
+  show('playing');
+  sound(440, 0.12, 'square', 880);
+}
+
+function endRound(won, { title, detail } = {}) {
+  if (state !== 'playing') return;
+  // A first round that scored nothing sets no best worth cheering.
+  const isBest = BEST_IS === 'lower' ? won && (best === null || score < best) : score > (best ?? 0);
+  if (isBest) { best = score; saved.set('best', best); $('best').textContent = formatScore(best); }
+  $('over-title').textContent = title ?? (won ? 'YOU WIN' : 'GAME OVER');
+  $('over-detail').textContent = detail ?? `Score ${formatScore(score)}`;
+  $('over-best').textContent = isBest ? 'New best!' : '';
+  show(won ? 'won' : 'over');
+}
+
+for (const line of document.querySelectorAll('.leave')) line.hidden = history.length <= 1;
+
+// The loop: keys → fixed-step simulation → draw → render. Game rules never run in draw.
+const STEP = 1 / 120, _clock = new THREE.Clock();
+let _accumulator = 0;
+
+function frame() {
+  const dt = Math.min(_clock.getDelta(), 0.1);       // a hidden window must not leap ahead
+
+  if (wasPressed('mute')) { _muted = !_muted; saved.set('muted', _muted); }
+  if (state === 'help') {
+    if (_pressed.size) show(_helpFrom);
+  } else if (wasPressed('help') && state !== 'playing') {
+    _helpFrom = state;
+    show('help');
+  } else if ((state === 'title' || state === 'over' || state === 'won') && wasPressed('pause') && history.length > 1) {
+    history.back();                                      // back to Game Vibes, which opened the game
+  } else if (state === 'title' || state === 'over' || state === 'won') {
+    const kept = typeof screenInput === 'function' && [..._pressed].some(code => screenInput(code));
+    if (!kept && (wasPressed('action') || wasClicked(0))) startRound();
+  } else if (state === 'paused') {
+    if (wasPressed('pause')) show('playing');
+    else if (wasPressed('leave') && history.length > 1) history.back();   // back to Game Vibes, mid-round
+  } else if (wasPressed('pause')) {
+    show('paused');
+  } else {
+    _accumulator += dt;
+    for (let steps = 0; _accumulator >= STEP && steps < 12 && state === 'playing'; steps++) {
+      _inStep = true;
+      update(STEP);
+      _inStep = false;
+      _stepPressed.clear();
+      _stepClicks.clear();
+      _accumulator -= STEP;
+    }
+  }
+  if (state !== 'playing') { _accumulator = 0; _stepPressed.clear(); _stepClicks.clear(); }
+  _pressed.clear();
+  _clicks.clear();
+
+  if (typeof draw === 'function') draw(dt, _accumulator / STEP);
+  $('score').textContent = formatScore(score);
+  shake = Math.max(0, shake - dt);
+  const shakeX = (Math.random() - 0.5) * shake, shakeY = (Math.random() - 0.5) * shake;
+  camera.position.x += shakeX;
+  camera.position.y += shakeY;
+  if (composer) composer.render();
+  else renderer.render(scene, camera);
+  camera.position.x -= shakeX;
+  camera.position.y -= shakeY;
+}
+
+build();
+if (typeof resized === 'function') resized();
+reset();
+renderer.setAnimationLoop(frame);
+</script>
+</body>
+</html>
