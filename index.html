@@ -1517,8 +1517,8 @@ function update(dt) {
     if (!b.pushable) continue;
     b.x += b.vx * dt;
     b.z += b.vz * dt;
-    b.vx = THREE.MathUtils.damp(b.vx, 0, 10, dt);
-    b.vz = THREE.MathUtils.damp(b.vz, 0, 10, dt);
+    b.vx = THREE.MathUtils.damp(b.vx, 0, 7.5, dt);
+    b.vz = THREE.MathUtils.damp(b.vz, 0, 7.5, dt);
     const maxX = ROAD_HALF - b.r;
     if (b.x < -maxX) { b.x = -maxX; b.vx = Math.abs(b.vx) * 0.65; }
     else if (b.x > maxX) { b.x = maxX; b.vx = -Math.abs(b.vx) * 0.65; }
@@ -1883,15 +1883,15 @@ function update(dt) {
               spawnParticles(bar.x, 0.5, bar.z, PALETTE.yellow, 20, 8, 0.55);
             }
           } else if (b.fromPlayer && bar.pushable) {
-            // Shooting a pushable barrel nudges it cleanly (and kicks wall-hugged barrels back off the kerb!)
+            // Shooting a pushable barrel blasts it briskly across the road (and kicks wall-hugged barrels back off the kerb!)
             const blen = Math.hypot(b.vx, b.vz) || 1;
-            bar.vx += (b.vx / blen) * 7.2;
-            bar.vz += (b.vz / blen) * 7.2;
+            bar.vx += (b.vx / blen) * 13.5;
+            bar.vz += (b.vz / blen) * 13.5;
             if (Math.abs(bar.x) > ROAD_HALF - bar.r - 0.35) {
-              bar.vx += -Math.sign(bar.x) * 6.5;
+              bar.vx += -Math.sign(bar.x) * 9.0;
             }
-            spawnParticles(b.x, 0.7, b.z, PALETTE.orange, 6, 4, 0.25);
-            sound(210, 0.05, 'triangle', 130, 0.06);
+            spawnParticles(b.x, 0.7, b.z, PALETTE.orange, 8, 5, 0.28);
+            sound(210, 0.05, 'triangle', 130, 0.07);
           } else {
             spawnParticles(b.x, 0.7, b.z, PALETTE.orange, 6, 4, 0.25);
             sound(190, 0.04, 'triangle', 120, 0.05);
