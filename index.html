@@ -1008,10 +1008,10 @@ function buildZones() {
     } else if (zone === 6) {
       // Zone 05: CLASSIC TRIPLE OUT-OF-PHASE SWEEPER GAUNTLET!
       // Three indestructible Armoured Rovers sweeping left-to-right just out of phase;
-      // push the flanking barrels into their tracks to pin them against the kerbs!
-      addBarrel(-3.8, zStart - 2.5);
-      addBarrel(3.8, zStart - 6.5);
-      addBarrel(-3.8, zMid - 2.5);
+      // barrels sit with room behind them so you can push them inward to pin the sweepers!
+      addBarrel(-3.2, zStart - 2.5);
+      addBarrel(3.2, zStart - 6.5);
+      addBarrel(-3.2, zMid - 2.5);
       addEnemy('rover', -3.6, zStart - 5.5, { vx: 3.6, vz: 0 });
       addEnemy('rover', 0.4, zMid - 0.5, { vx: -3.9, vz: 0 });
       addEnemy('rover', 3.4, zFar + 1.5, { vx: -3.4, vz: 0 });
@@ -1420,43 +1420,59 @@ function update(dt) {
     }
   }
 
-  // Barrel & barricade physics
+  // Barrel & barricade physics (2-pass chain solver so pushing a line of 2+ barrels works smoothly,
+  // plus kerb bounce so shooting/ramming a wall-hugged barrel pops it back out into the lane!)
   for (let i = 0; i < barrels.length; i++) {
     const b = barrels[i];
     if (!b.pushable) continue;
     b.x += b.vx * dt;
     b.z += b.vz * dt;
-    b.vx = THREE.MathUtils.damp(b.vx, 0, 11, dt);
-    b.vz = THREE.MathUtils.damp(b.vz, 0, 11, dt);
-    b.x = THREE.MathUtils.clamp(b.x, -ROAD_HALF + b.r, ROAD_HALF - b.r);
+    b.vx = THREE.MathUtils.damp(b.vx, 0, 10, dt);
+    b.vz = THREE.MathUtils.damp(b.vz, 0, 10, dt);
+    const maxX = ROAD_HALF - b.r;
+    if (b.x < -maxX) { b.x = -maxX; b.vx = Math.abs(b.vx) * 0.65; }
+    else if (b.x > maxX) { b.x = maxX; b.vx = -Math.abs(b.vx) * 0.65; }
     b.z = THREE.MathUtils.clamp(b.z, BASE_Z + 3.5, START_Z + 4);
-
-    for (let j = 0; j < barrels.length; j++) {
-      if (i === j) continue;
-      const o = barrels[j];
-      const dx = o.x - b.x, dz = o.z - b.z;
-      const d = Math.hypot(dx, dz);
-      const minD = b.r + o.r;
-      if (d > 0.0001 && d < minD) {
-        const nx = dx / d, nz = dz / d;
-        if (o.pushable) {
-          const push = (minD - d) * 0.5;
-          b.x -= nx * push; b.z -= nz * push;
-          o.x += nx * push; o.z += nz * push;
-        } else {
-          b.x -= nx * (minD - d); b.z -= nz * (minD - d);
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < barrels.length; i++) {
+      const b = barrels[i];
+      if (!b.pushable) continue;
+      for (let j = i + 1; j < barrels.length; j++) {
+        const o = barrels[j];
+        const dx = o.x - b.x, dz = o.z - b.z;
+        const d = Math.hypot(dx, dz);
+        const minD = b.r + o.r;
+        if (d > 0.0001 && d < minD) {
+          const nx = dx / d, nz = dz / d;
+          const overlap = minD - d;
+          if (o.pushable) {
+            b.x -= nx * overlap * 0.45; b.z -= nz * overlap * 0.45;
+            o.x += nx * overlap * 0.55; o.z += nz * overlap * 0.55;
+            // Transfer momentum down a lined-up chain of barrels!
+            const relV = (b.vx - o.vx) * nx + (b.vz - o.vz) * nz;
+            if (relV > 0) {
+              o.vx += nx * relV * 0.72;
+              o.vz += nz * relV * 0.72;
+              b.vx -= nx * relV * 0.25;
+              b.vz -= nz * relV * 0.25;
+            }
+          } else {
+            b.x -= nx * overlap; b.z -= nz * overlap;
+          }
         }
       }
+      // Keep barrels solid against the Lasertron and walls
+      b.x = THREE.MathUtils.clamp(b.x, -ROAD_HALF + b.r, ROAD_HALF - b.r);
+      const bldx = b.x, bldz = b.z - laserZ;
+      const bMinX = 0.85 + b.r, bMinZ = 1.1 + b.r;
+      if (Math.abs(bldx) < bMinX && Math.abs(bldz) < bMinZ) {
+        const ox = bMinX - Math.abs(bldx), oz = bMinZ - Math.abs(bldz);
+        if (ox < oz) { b.x += (bldx >= 0 ? ox : -ox); b.vx = 0; }
+        else { b.z += (bldz >= 0 ? oz : -oz); b.vz = 0; }
+      }
+      b.mesh.position.set(b.x, 0, b.z);
     }
-    // Keep barrels solid against the Lasertron
-    const bldx = b.x, bldz = b.z - laserZ;
-    const bMinX = 0.85 + b.r, bMinZ = 1.1 + b.r;
-    if (Math.abs(bldx) < bMinX && Math.abs(bldz) < bMinZ) {
-      const ox = bMinX - Math.abs(bldx), oz = bMinZ - Math.abs(bldz);
-      if (ox < oz) { b.x += (bldx >= 0 ? ox : -ox); b.vx = 0; }
-      else { b.z += (bldz >= 0 ? oz : -oz); b.vz = 0; }
-    }
-    b.mesh.position.set(b.x, 0, b.z);
   }
 
   // Lasertron advance: Auto-Vortons push it automatically; on your LAST Vorton, YOU must push it from behind!
@@ -1773,10 +1789,13 @@ function update(dt) {
               spawnParticles(bar.x, 0.5, bar.z, PALETTE.yellow, 20, 8, 0.55);
             }
           } else if (b.fromPlayer && bar.pushable) {
-            // Shooting a pushable barrel nudges it cleanly!
+            // Shooting a pushable barrel nudges it cleanly (and kicks wall-hugged barrels back off the kerb!)
             const blen = Math.hypot(b.vx, b.vz) || 1;
-            bar.vx += (b.vx / blen) * 5.2;
-            bar.vz += (b.vz / blen) * 5.2;
+            bar.vx += (b.vx / blen) * 7.2;
+            bar.vz += (b.vz / blen) * 7.2;
+            if (Math.abs(bar.x) > ROAD_HALF - bar.r - 0.35) {
+              bar.vx += -Math.sign(bar.x) * 6.5;
+            }
             spawnParticles(b.x, 0.7, b.z, PALETTE.orange, 6, 4, 0.25);
             sound(210, 0.05, 'triangle', 130, 0.06);
           } else {
