@@ -598,13 +598,13 @@ function build() {
   const totalLen = ZONES * ZONE_LEN + 28;
   const midZ = START_Z - totalLen / 2 + 12;
 
-  // Ground plane matching background so horizon blends seamlessly
+  // Ground plane matching background (stops before the right-side lava gorge in Zones 03–00 so the chasm drops down cleanly!)
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(140, totalLen + 100),
     new THREE.MeshBasicMaterial({ color: PALETTE.background }),
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(0, -0.04, midZ);
+  ground.position.set(0, -4.2, midZ);
   scene.add(ground);
 
   // Highway road deck
@@ -742,16 +742,39 @@ function build() {
           scene.add(rock);
         }
       } else {
-        // Alien red-rock spires & glowing lava fissures approaching Zone 00!
-        const spire = new THREE.Mesh(spireGeo, redRockMat);
-        spire.position.set(sx, 1.65, z);
-        spire.scale.set(0.75 + frac * 0.65, 0.8 + frac * 0.9, 0.75 + frac * 0.65);
-        spire.rotation.y = frac * 6;
-        scene.add(spire);
-        if (i % 3 === 0) {
-          const lava = new THREE.Mesh(lavaGeo, lavaMat);
-          lava.position.set(side * (ROAD_HALF + 4.8), -0.01, z);
-          scene.add(lava);
+        // Zones 03–00: Mountain-ledge volcanic viaduct!
+        // Top-left (-X): towering red-rock cliff face rising UPWARDS;
+        // Bottom-right (+X): sheer drop-off into a deep glowing lava chasm below!
+        if (side === -1) {
+          // Rising stepped red-rock mountain wall on the top-left
+          const cliffH = 4.2 + frac * 5.2;
+          const cliff = new THREE.Mesh(spireGeo, redRockMat);
+          cliff.position.set(-(ROAD_HALF + 3.2 + frac * 3.8), cliffH * 0.45, z);
+          cliff.scale.set(1.6 + frac * 1.1, cliffH / 3.2, 1.5 + frac * 0.9);
+          cliff.rotation.y = frac * 6;
+          scene.add(cliff);
+          const ridge = new THREE.Mesh(rockGeo, redRockMat);
+          ridge.position.set(-(ROAD_HALF + 2.1 + frac * 1.4), 1.4 + frac * 1.6, z);
+          ridge.scale.set(1.3, 1.4 + frac * 0.8, 1.5);
+          scene.add(ridge);
+        } else {
+          // Deep drop-off into glowing lava gorge on the bottom-right
+          if (i % 2 === 0) {
+            const chasm = new THREE.Mesh(lavaGeo, lavaMat);
+            chasm.position.set(ROAD_HALF + 6.4, -3.6, z);
+            chasm.scale.set(2.2, 1, 1.2);
+            scene.add(chasm);
+            // Viaduct support pier plunging down into the lava gorge
+            const pier = new THREE.Mesh(treeTrunkGeo, wallMat);
+            pier.position.set(ROAD_HALF + 1.0, -1.8, z);
+            pier.scale.set(2.2, 4.2, 2.2);
+            scene.add(pier);
+          }
+          // Low craggy basalt rocks poking up out of the lava below
+          const lowRock = new THREE.Mesh(rockGeo, redRockMat);
+          lowRock.position.set(ROAD_HALF + 3.8 + frac * 4.5, -2.9 + frac * 0.8, z);
+          lowRock.scale.set(0.9 + frac * 0.6, 0.6 + frac * 0.5, 0.9 + frac * 0.6);
+          scene.add(lowRock);
         }
       }
     }
