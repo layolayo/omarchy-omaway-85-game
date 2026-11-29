@@ -1010,13 +1010,16 @@ function buildZones() {
       addEnemy('rover', 3.4, zFar + 1.5, { vx: -3.4, vz: 0 });
       addBarricade(0, zFar - 2.5, 3);
     } else if (zone === 7) {
-      // Zone 04: Alternating dual turrets + cover barrels + 5-tier barricade + rover + heavy
-      addBarrel(-2.6, zStart - 3);
-      addTurret(-1, zStart - 7, 2.8, 0.0);
-      addBarrel(2.5, zMid - 1);
-      addTurret(1, zMid - 5, 2.8, 1.4);
-      addBarricade(0, zFar, 5);
-      addEnemy('rover', -2.0, zMid - 2, { vx: 3.1, vz: 1.7, minZ: zFar + 1, maxZ: zStart - 4 });
+      // Zone 04: TWIN INDESTRUCTIBLE ROVERS ON THE SAME LINE + alternating turrets!
+      // Two Armoured Rovers share the exact same Z-line — you need BOTH barrels
+      // (one pinned left, one pinned right) to trap both away from the centre rail!
+      addBarrel(-3.2, zStart - 3);
+      addBarrel(3.2, zStart - 3);
+      addEnemy('rover', -3.0, zStart - 6.5, { vx: 3.4, vz: 0 });
+      addEnemy('rover', 3.0, zStart - 6.5, { vx: -3.4, vz: 0 });
+      addTurret(-1, zMid - 2, 2.8, 0.0);
+      addTurret(1, zMid - 6, 2.8, 1.4);
+      addBarricade(0, zFar, 4);
       addEnemy('heavy', 0, zFar - 3, { vx: 3.6 });
       addMine(-1.8, zFar - 1);
     } else if (zone === 8) {
@@ -1620,6 +1623,26 @@ function update(dt) {
         else e.vz = Math.sign(dz) * Math.abs(e.vz);
         e.x = b.x + (dx / d) * (e.r + b.r);
         e.z = b.z + (dz / d) * (e.r + b.r);
+      }
+    }
+    // Bounce off other enemies on the same line (e.g. twin rovers clacking off each other!)
+    for (const other of enemies) {
+      if (other === e || !other.alive) continue;
+      const dx = e.x - other.x, dz = e.z - other.z;
+      const d = Math.hypot(dx, dz);
+      const minD = e.r + other.r;
+      if (d > 0.001 && d < minD) {
+        const push = (minD - d) * 0.5;
+        const nx = dx / d, nz = dz / d;
+        e.x += nx * push; other.x -= nx * push;
+        if (Math.abs(dx) >= Math.abs(dz)) {
+          e.vx = Math.sign(dx) * Math.abs(e.vx);
+          other.vx = -Math.sign(dx) * Math.abs(other.vx);
+        } else {
+          e.z += nz * push; other.z -= nz * push;
+          e.vz = Math.sign(dz) * Math.abs(e.vz);
+          other.vz = -Math.sign(dz) * Math.abs(other.vz);
+        }
       }
     }
     // Bounce off the solid Lasertron (monsters cannot pass through it!)
