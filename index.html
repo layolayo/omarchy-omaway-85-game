@@ -551,8 +551,9 @@ function build() {
   GEO.turretLens.rotateZ(Math.PI / 2);
   GEO.beam = new THREE.CylinderGeometry(0.11, 0.11, 1, 8);
   GEO.beam.rotateZ(Math.PI / 2);
-  GEO.bolt = new THREE.CapsuleGeometry(0.11, 0.46, 4, 8);
+  GEO.bolt = new THREE.CapsuleGeometry(0.12, 0.5, 4, 8);
   GEO.bolt.rotateX(Math.PI / 2);
+  GEO.enemyBolt = new THREE.SphereGeometry(0.24, 10, 8);
 
   // Shared materials
   MAT.vortonBody = new THREE.MeshStandardMaterial({ color: colAccent, roughness: 0.35, metalness: 0.25, emissive: colAccent, emissiveIntensity: isDark ? 0.22 : 0.05 });
@@ -917,7 +918,7 @@ function addEnemy(kind, x, z, opts = {}) {
     vz: opts.vz ?? (kind === 'orb' ? 3.2 : (kind === 'rover' ? 1.8 : 0)),
     minZ: opts.minZ ?? z - 5,
     maxZ: opts.maxZ ?? z + 5,
-    fireTimer: opts.fireTimer ?? 1.4,
+    fireTimer: opts.fireTimer ?? 0.75,
     flashTimer: 0,
     alive: true,
     phase: Math.abs(z) * 0.37,
@@ -1154,11 +1155,11 @@ function fireBolt(fromPlayer, x, z, dx, dz) {
   const len = Math.hypot(dx, dz) || 1;
   const vx = (dx / len) * (fromPlayer ? 26 : 14.5);
   const vz = (dz / len) * (fromPlayer ? 26 : 14.5);
-  const mesh = new THREE.Mesh(GEO.bolt, fromPlayer ? MAT.laserPlayer : MAT.laserEnemy);
-  mesh.position.set(x, 0.72, z);
+  const mesh = new THREE.Mesh(fromPlayer ? GEO.bolt : GEO.enemyBolt, fromPlayer ? MAT.laserPlayer : MAT.laserEnemy);
+  mesh.position.set(x, 0.76, z);
   mesh.rotation.y = Math.atan2(vx, vz);
   worldGroup.add(mesh);
-  bolts.push({ mesh, fromPlayer, x, z, vx, vz, life: fromPlayer ? 0.9 : 2.1 });
+  bolts.push({ mesh, fromPlayer, x, z, vx, vz, life: fromPlayer ? 0.9 : 2.5 });
 }
 
 function detonateMine(mine) {
@@ -1650,9 +1651,9 @@ function update(dt) {
       }
     }
 
-    // Patrol droids fire at Vorton (or at exposed Auto-Vortons if closer!)
-    if ((e.kind === 'scout' || e.kind === 'heavy') && e.alive) {
-      let tx = null, tz = null, bestDist = 17;
+    // Patrol droids & plasma orbs fire at Vorton (or exposed Auto-Vortons!) from across the zone
+    if ((e.kind === 'scout' || e.kind === 'heavy' || e.kind === 'orb') && e.alive) {
+      let tx = null, tz = null, bestDist = 25;
       if (vortonAlive) {
         const d = Math.hypot(vortonPos.x - e.x, vortonPos.z - e.z);
         if (d < bestDist) { bestDist = d; tx = vortonPos.x; tz = vortonPos.z; }
@@ -1665,9 +1666,19 @@ function update(dt) {
       if (tx !== null) {
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) {
-          e.fireTimer = e.kind === 'heavy' ? 1.15 : 1.55;
-          fireBolt(false, e.x, e.z, tx - e.x, tz - e.z);
-          sound(260, 0.08, 'sawtooth', 140, 0.07);
+          e.fireTimer = e.kind === 'heavy' ? 1.05 : (e.kind === 'orb' ? 1.6 : 1.25);
+          const dx = tx - e.x, dz = tz - e.z;
+          if (e.kind === 'heavy') {
+            // Heavy Sentinels fire a twin plasma spread!
+            const baseAng = Math.atan2(dx, dz);
+            for (const off of [-0.14, 0.14]) {
+              fireBolt(false, e.x, e.z, Math.sin(baseAng + off), Math.cos(baseAng + off));
+            }
+          } else {
+            fireBolt(false, e.x, e.z, dx, dz);
+          }
+          spawnParticles(e.x, 0.8, e.z, PALETTE.red, 5, 3.5, 0.18);
+          sound(260, 0.08, 'sawtooth', 140, 0.08);
         }
       }
     }
