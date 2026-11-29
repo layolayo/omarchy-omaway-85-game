@@ -311,6 +311,7 @@ const colFg = new THREE.Color(PALETTE.foreground);
 const colMuted = new THREE.Color(PALETTE.muted);
 const colAccent = new THREE.Color(PALETTE.accent);
 const colCyan = new THREE.Color(PALETTE.cyan);
+const colBlue = new THREE.Color(PALETTE.blue);
 const colRed = new THREE.Color(PALETTE.red);
 const colOrange = new THREE.Color(PALETTE.orange);
 const colYellow = new THREE.Color(PALETTE.yellow);
@@ -535,6 +536,9 @@ function build() {
 
   GEO.barrel = new THREE.CylinderGeometry(0.62, 0.64, 1.24, 10);
   GEO.barrelCap = new THREE.CylinderGeometry(0.56, 0.56, 0.08, 10);
+  GEO.glassBase = new THREE.CylinderGeometry(0.76, 0.82, 0.28, 6);
+  GEO.glassTower = new THREE.CylinderGeometry(0.44, 0.68, 2.55, 6);
+  GEO.glassCore = new THREE.CylinderGeometry(0.18, 0.26, 2.2, 6);
   GEO.mineBase = new THREE.CylinderGeometry(0.54, 0.62, 0.26, 8);
   GEO.mineDome = new THREE.SphereGeometry(0.24, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5);
   GEO.enemyPyra = new THREE.CylinderGeometry(0.28, 0.78, 0.44, 6);
@@ -573,6 +577,8 @@ function build() {
 
   MAT.barrel = new THREE.MeshStandardMaterial({ map: makeHazardTexture(), roughness: 0.55, metalness: 0.15 });
   MAT.barrelTop = new THREE.MeshStandardMaterial({ color: isDark ? colMuted.clone().lerp(colFg, 0.2) : colFg.clone().lerp(colBg, 0.4), roughness: 0.5 });
+  MAT.glass = new THREE.MeshStandardMaterial({ color: colCyan, emissive: colBlue, emissiveIntensity: isDark ? 0.35 : 0.08, roughness: 0.08, metalness: 0.15, transparent: true, opacity: isDark ? 0.52 : 0.62 });
+  MAT.glassCore = new THREE.MeshStandardMaterial({ color: colCyan, emissive: colCyan, emissiveIntensity: isDark ? 0.9 : 0.25, roughness: 0.2 });
 
   MAT.mineBase = new THREE.MeshStandardMaterial({ color: isDark ? colMuted.clone().lerp(colBg, 0.2) : colFg.clone().lerp(colBg, 0.4), roughness: 0.5, metalness: 0.4 });
   MAT.mineGlow = new THREE.MeshStandardMaterial({ color: colRed, emissive: colRed, emissiveIntensity: isDark ? 1.25 : 0.4 });
@@ -690,6 +696,65 @@ function build() {
     const sign = new THREE.Mesh(signGeo, new THREE.MeshBasicMaterial({ map: makeZoneSignTexture(zoneLabel) }));
     sign.position.set(0, 4.35, gz + 0.34);
     scene.add(sign);
+  }
+
+  // Progressive roadside scenery flanking the highway:
+  // Zones 10–07: Pine trees → Zones 06–04: Rocky crags → Zones 03–00: Red rock spires & glowing lava!
+  const treeCrownGeo = new THREE.ConeGeometry(1.15, 2.7, 6);
+  const treeTrunkGeo = new THREE.CylinderGeometry(0.22, 0.28, 0.9, 6);
+  const rockGeo = new THREE.DodecahedronGeometry(1.35, 0);
+  const spireGeo = new THREE.ConeGeometry(1.1, 3.8, 5);
+  const lavaGeo = new THREE.PlaneGeometry(5.5, 11);
+  lavaGeo.rotateX(-Math.PI / 2);
+
+  const treeMat = new THREE.MeshStandardMaterial({ color: isDark ? colGreen.clone().lerp(colBg, 0.25) : colGreen.clone().lerp(colFg, 0.15), roughness: 0.8 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: colOrange.clone().lerp(colBg, 0.6), roughness: 0.9 });
+  const rockMat = new THREE.MeshStandardMaterial({ color: isDark ? colMuted.clone().lerp(colOrange, 0.25) : colFg.clone().lerp(colBg, 0.5), roughness: 0.85 });
+  const redRockMat = new THREE.MeshStandardMaterial({ color: isDark ? colRed.clone().lerp(colBg, 0.42) : colRed.clone().lerp(colOrange, 0.35), roughness: 0.78 });
+  const lavaMat = new THREE.MeshBasicMaterial({ color: colOrange.clone().lerp(colRed, 0.55) });
+
+  for (let i = 0; i < 64; i++) {
+    const z = START_Z + 4 - i * 3.55;
+    const progress = THREE.MathUtils.clamp((START_Z - z) / (ZONES * ZONE_LEN), 0, 1);
+    for (const side of [-1, 1]) {
+      const h = Math.sin(i * 12.9898 + side * 78.233) * 43758.5453;
+      const frac = h - Math.floor(h);
+      const sx = side * (ROAD_HALF + 2.8 + frac * 5.2);
+      if (progress < 0.36) {
+        // Countryside pine trees
+        const scale = 0.78 + (frac * 0.55);
+        const trunk = new THREE.Mesh(treeTrunkGeo, trunkMat);
+        trunk.position.set(sx, 0.45 * scale, z);
+        trunk.scale.setScalar(scale);
+        scene.add(trunk);
+        const crown = new THREE.Mesh(treeCrownGeo, treeMat);
+        crown.position.set(sx, 2.0 * scale, z);
+        crown.scale.setScalar(scale);
+        crown.castShadow = true;
+        scene.add(crown);
+      } else if (progress < 0.68) {
+        // Rocky badlands crags
+        if (i % 2 === 0 || frac > 0.35) {
+          const rock = new THREE.Mesh(rockGeo, rockMat);
+          rock.position.set(sx, 0.65, z);
+          rock.scale.set(0.8 + frac * 0.8, 0.7 + frac * 0.9, 0.8 + frac * 0.7);
+          rock.rotation.set(frac * 2, frac * 4, 0);
+          scene.add(rock);
+        }
+      } else {
+        // Alien red-rock spires & glowing lava fissures approaching Zone 00!
+        const spire = new THREE.Mesh(spireGeo, redRockMat);
+        spire.position.set(sx, 1.65, z);
+        spire.scale.set(0.75 + frac * 0.65, 0.8 + frac * 0.9, 0.75 + frac * 0.65);
+        spire.rotation.y = frac * 6;
+        scene.add(spire);
+        if (i % 3 === 0) {
+          const lava = new THREE.Mesh(lavaGeo, lavaMat);
+          lava.position.set(side * (ROAD_HALF + 4.8), -0.01, z);
+          scene.add(lava);
+        }
+      }
+    }
   }
 
   // Alien Base citadel at the far end of Zone 10
@@ -818,7 +883,26 @@ function addBarricade(x, z, tierCount = 3) {
   }
   g.position.set(x, 0, z);
   worldGroup.add(g);
-  barrels.push({ mesh: g, x, z, r: 0.78, vx: 0, vz: 0, pushable: false, hp: tierCount, maxHp: tierCount, tiers, alive: true });
+  barrels.push({ mesh: g, x, z, r: 0.78, vx: 0, vz: 0, pushable: false, indestructible: false, hp: tierCount, maxHp: tierCount, tiers, alive: true });
+}
+
+// Fixed, indestructible translucent Glass Tower (classic Highway Encounter architectural obstacle)
+function addGlassTower(x, z) {
+  const g = new THREE.Group();
+  const plinth = new THREE.Mesh(GEO.glassBase, MAT.vortonDark);
+  plinth.position.y = 0.14;
+  plinth.castShadow = true;
+  g.add(plinth);
+  const core = new THREE.Mesh(GEO.glassCore, MAT.glassCore);
+  core.position.y = 1.38;
+  g.add(core);
+  const shell = new THREE.Mesh(GEO.glassTower, MAT.glass);
+  shell.position.y = 1.52;
+  shell.castShadow = true;
+  g.add(shell);
+  g.position.set(x, 0, z);
+  worldGroup.add(g);
+  barrels.push({ mesh: g, x, z, r: 0.82, vx: 0, vz: 0, pushable: false, indestructible: true, hp: Infinity, tiers: [] });
 }
 
 function addMine(x, z) {
@@ -967,9 +1051,11 @@ function buildZones() {
       addBarricade(-2.6, zMid - 1, 3);
       addEnemy('scout', 2.4, zFar + 1, { vx: 2.3, fireTimer: 2.2 });
     } else if (zone === 2) {
-      // Zone 09: Multi-tier barricade + landmines + first Seeker + scout
+      // Zone 09: Twin Glass Towers narrowing the highway + dismantling barricade + mines + Seeker + scout
+      addGlassTower(-3.1, zStart - 3.5);
+      addGlassTower(3.1, zStart - 3.5);
       addBarricade(0, zStart - 3.5, 3);
-      addBarrel(2.2, zStart - 3.5);
+      addBarrel(2.2, zStart - 7);
       addMine(-2.4, zMid);
       addMine(0, zMid - 3);
       addMine(2.4, zMid);
@@ -995,13 +1081,15 @@ function buildZones() {
       addBarricade(0, zFar + 1, 4);
       addEnemy('heavy', -2.0, zFar - 2, { vx: 3.2 });
     } else if (zone === 5) {
-      // Zone 06: Minefield corridor + turret + twin seekers + heavy
+      // Zone 06: Glass Tower chicane + minefield corridor + turret + twin seekers + heavy
+      addGlassTower(-2.6, zStart - 3);
+      addGlassTower(2.6, zMid - 3);
       addBarricade(0, zStart - 3, 4);
       addMine(-2.6, zStart - 7);
       addMine(0, zStart - 8);
       addMine(2.6, zStart - 7);
       addTurret(-1, zMid - 3, 2.9, 1.0);
-      addBarrel(2.4, zMid - 1);
+      addBarrel(2.4, zMid - 0.5);
       addEnemy('seeker', -3.4, zMid);
       addEnemy('seeker', 3.4, zFar + 2);
       addEnemy('heavy', -3.0, zFar - 3, { vx: 3.4 });
@@ -1041,11 +1129,13 @@ function buildZones() {
       addEnemy('orb', 2.5, zMid - 2, { vx: -5.1, vz: 3.3, minZ: zFar - 3, maxZ: zMid + 1 });
       addEnemy('heavy', -2.2, zFar - 1, { vx: 3.8 });
     } else if (zone === 9) {
-      // Zone 02: Fixed-pattern Rover collection — two staggered pairs on parallel lines + twin turrets!
+      // Zone 02: Fixed-pattern Rover collection + flanking Glass Towers + twin turrets!
+      addGlassTower(-3.4, zStart - 3);
+      addGlassTower(3.4, zStart - 3);
       addBarricade(-1.0, zStart - 3, 3);
       addBarricade(1.0, zStart - 3, 3);
-      addBarrel(-3.4, zStart - 6);
-      addBarrel(3.4, zStart - 6);
+      addBarrel(-3.2, zStart - 6);
+      addBarrel(3.2, zStart - 6);
       addEnemy('rover', -3.2, zStart - 8.5, { vx: 3.6, vz: 0 });
       addEnemy('rover', 3.2, zStart - 8.5, { vx: -3.6, vz: 0 });
       addTurret(1, zMid - 2, 2.6, 0.3);
@@ -1773,7 +1863,11 @@ function update(dt) {
         const bar = barrels[bi];
         if (Math.hypot(b.x - bar.x, b.z - bar.z) < bar.r + 0.16) {
           hit = true;
-          if (b.fromPlayer && !bar.pushable) {
+          if (bar.indestructible) {
+            // Glass Tower deflects all shots with a crystalline chime!
+            spawnParticles(b.x, 0.85, b.z, PALETTE.cyan, 8, 5, 0.28);
+            sound(1320, 0.06, 'sine', 1880, 0.08);
+          } else if (b.fromPlayer && !bar.pushable) {
             // Dismantle one tier off the top of the barricade!
             bar.hp--;
             const topTier = bar.tiers.pop();
