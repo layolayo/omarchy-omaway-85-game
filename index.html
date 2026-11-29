@@ -987,11 +987,12 @@ function buildZones() {
       addMine(2.8, zStart - 6);
       addEnemy('scout', -2.4, zFar - 1, { vx: 3.4 });
     } else if (zone === 4) {
-      // Zone 07: Laser turret + cover barrel + first indestructible Armoured Rover + heavy
-      addBarrel(-2.2, zStart - 4);
+      // Zone 07: Fixed horizontal indestructible Rover + laser turret + cover barrels + heavy
+      addBarrel(-2.6, zStart - 4);
+      addBarrel(2.6, zStart - 8);
+      addEnemy('rover', 3.4, zStart - 6, { vx: -3.2, vz: 0 });
       addTurret(1, zMid - 1, 3.2, 0.4);
       addBarricade(0, zFar + 1, 4);
-      addEnemy('rover', 2.2, zStart - 6, { vx: -2.8, vz: 1.9, minZ: zMid + 1, maxZ: zStart - 2 });
       addEnemy('heavy', -2.0, zFar - 2, { vx: 3.2 });
     } else if (zone === 5) {
       // Zone 06: Minefield corridor + turret + twin seekers + heavy
@@ -1040,31 +1041,32 @@ function buildZones() {
       addEnemy('orb', 2.5, zMid - 2, { vx: -5.1, vz: 3.3, minZ: zFar - 3, maxZ: zMid + 1 });
       addEnemy('heavy', -2.2, zFar - 1, { vx: 3.8 });
     } else if (zone === 9) {
-      // Zone 02: Alien blockade: twin turrets, double 4-tier barricades, rover, orb & heavy
-      addBarricade(-1.0, zStart - 3, 4);
-      addBarricade(1.0, zStart - 3, 4);
-      addTurret(1, zStart - 8, 2.6, 0.3);
-      addBarrel(-2.5, zMid - 1);
-      addTurret(-1, zMid - 5, 2.6, 1.6);
-      addMine(0, zMid - 2.5);
-      addEnemy('rover', 2.2, zMid - 2, { vx: -3.2, vz: 2.1, minZ: zFar - 2, maxZ: zStart - 4 });
-      addEnemy('orb', -2.0, zFar - 1, { vx: 5.2, vz: -3.2, minZ: zFar - 3, maxZ: zMid });
+      // Zone 02: Fixed-pattern Rover collection — two staggered pairs on parallel lines + twin turrets!
+      addBarricade(-1.0, zStart - 3, 3);
+      addBarricade(1.0, zStart - 3, 3);
+      addBarrel(-3.4, zStart - 6);
+      addBarrel(3.4, zStart - 6);
+      addEnemy('rover', -3.2, zStart - 8.5, { vx: 3.6, vz: 0 });
+      addEnemy('rover', 3.2, zStart - 8.5, { vx: -3.6, vz: 0 });
+      addTurret(1, zMid - 2, 2.6, 0.3);
+      addBarrel(-2.8, zMid - 3.5);
+      addEnemy('rover', 0, zMid - 5.5, { vx: 4.0, vz: 0 });
+      addTurret(-1, zFar + 1, 2.6, 1.6);
       addEnemy('heavy', 0, zFar - 2, { vx: 3.9 });
     } else {
-      // Zone 01: Final gauntlet to Zone Zero (Alien Base)
-      addBarricade(0, zStart - 3, 5);
-      addBarrel(-1.9, zStart - 3.2);
-      addBarrel(1.9, zStart - 3.2);
+      // Zone 01: Final gauntlet to Zone Zero — fixed horizontal & vertical Rover lock + turrets + mines
+      addBarricade(0, zStart - 3, 4);
+      addBarrel(-2.2, zStart - 3.2);
+      addBarrel(2.2, zStart - 3.2);
+      addEnemy('rover', -3.6, zStart - 7, { vx: 3.8, vz: 0 });
+      addEnemy('rover', 3.6, zStart - 10, { vx: -3.8, vz: 0 });
+      addEnemy('rover', 0, zMid - 3, { vx: 0, vz: 3.4, minZ: BASE_Z + 6, maxZ: zStart - 11.5 });
       addTurret(-1, zMid, 2.5, 0.2);
       addTurret(1, zMid - 4, 2.5, 1.45);
       addMine(-2.6, zMid - 2);
-      addMine(0, zMid - 6);
       addMine(2.6, zMid - 2);
-      addEnemy('rover', -2.2, zMid - 2, { vx: 3.3, vz: 2.0, minZ: BASE_Z + 6, maxZ: zStart - 4 });
       addEnemy('heavy', -2.4, zFar + 1, { vx: 4.0 });
       addEnemy('heavy', 2.4, zFar - 2, { vx: -4.0 });
-      addEnemy('orb', 0, zFar - 1, { vx: 5.4, vz: 3.4, minZ: BASE_Z + 5, maxZ: zMid });
-      addEnemy('seeker', 3.4, zFar - 2);
     }
   }
 }
@@ -1639,15 +1641,25 @@ function update(dt) {
       if (e.z > e.maxZ) { e.z = e.maxZ; e.vz = -Math.abs(e.vz); }
     }
 
-    // Bounce off barrels & barricades (enables trapping Armoured Rovers!)
+    // Bounce off barrels & barricades (axis-locked rovers stay strictly on their fixed track!)
     for (const b of barrels) {
       const dx = e.x - b.x, dz = e.z - b.z;
       const d = Math.hypot(dx, dz);
       if (d > 0.001 && d < e.r + b.r) {
-        if (Math.abs(dx) > Math.abs(dz)) e.vx = Math.sign(dx) * Math.abs(e.vx);
-        else e.vz = Math.sign(dz) * Math.abs(e.vz);
-        e.x = b.x + (dx / d) * (e.r + b.r);
-        e.z = b.z + (dz / d) * (e.r + b.r);
+        if (e.kind === 'rover' && e.vz === 0) {
+          const s = dx >= 0 ? 1 : -1;
+          e.vx = s * Math.abs(e.vx);
+          e.x = b.x + s * Math.sqrt(Math.max(0.01, (e.r + b.r) ** 2 - dz * dz));
+        } else if (e.kind === 'rover' && e.vx === 0) {
+          const s = dz >= 0 ? 1 : -1;
+          e.vz = s * Math.abs(e.vz);
+          e.z = b.z + s * Math.sqrt(Math.max(0.01, (e.r + b.r) ** 2 - dx * dx));
+        } else {
+          if (Math.abs(dx) > Math.abs(dz)) e.vx = Math.sign(dx) * Math.abs(e.vx);
+          else e.vz = Math.sign(dz) * Math.abs(e.vz);
+          e.x = b.x + (dx / d) * (e.r + b.r);
+          e.z = b.z + (dz / d) * (e.r + b.r);
+        }
       }
     }
     // Bounce off other enemies on the same line (e.g. twin rovers clacking off each other!)
