@@ -20,6 +20,10 @@
   .v-pip.active { color: var(--cyan); }
   .v-pip.auto { color: var(--accent); opacity: 0.9; }
   .v-pip.lost { color: var(--muted); opacity: 0.28; }
+  #power-wrap { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  #power-track { width: 72px; height: 9px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--foreground) 16%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 22%, transparent); }
+  #power-fill { height: 100%; width: 100%; background: var(--cyan); transition: background 0.15s; }
+  #power-fill.low { background: var(--orange); }
   .mode-btn { margin-top: 6px; padding: 6px 14px; border-radius: 8px; font: inherit; font-size: 14px; cursor: pointer; color: var(--foreground); background: color-mix(in srgb, var(--foreground) 10%, var(--background)); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
   .mode-btn:hover { background: color-mix(in srgb, var(--accent) 20%, var(--background)); }
   .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; background: color-mix(in srgb, var(--background) 45%, transparent); }
@@ -42,6 +46,7 @@
   <div id="hud-left">
     <span>SCORE <strong id="score">0</strong></span>
     <span class="dim">ZONE <strong id="zone">10</strong></span>
+    <span id="power-wrap" class="dim">PWR <span id="power-track"><span id="power-fill"></span></span></span>
   </div>
   <div id="hud-mid">
     <span id="hud-status" class="moving">CONVOY ADVANCING</span>
@@ -338,7 +343,7 @@ let steeringMode = saved.get('steering', 'direct'); // 'direct' or 'tank'
 let vortonPos = new THREE.Vector3();
 let vortonVel = new THREE.Vector3();
 let vortonYaw = Math.PI; // facing -Z (down the highway)
-let vortonAlive = true, respawnTimer = 0, invulnTimer = 0, fireCooldown = 0;
+let vortonAlive = true, respawnTimer = 0, invulnTimer = 0, fireCooldown = 0, laserPower = 100, rechargeDelay = 0;
 let vortonsLeft = MAX_VORTONS;
 let laserZ = START_Z - 2, laserBlocked = false, laserDetonating = false, detonateTimer = 0, playerPushing = false;
 let timeLeft = MISSION_TIME;
@@ -1084,6 +1089,11 @@ function updateHud() {
   }
   row.innerHTML = html;
 
+  const pf = $('power-fill');
+  if (pf) {
+    pf.style.width = `${Math.round(laserPower)}%`;
+    pf.classList.toggle('low', laserPower < 25);
+  }
   const mins = Math.floor(Math.max(0, timeLeft) / 60);
   const secs = Math.floor(Math.max(0, timeLeft) % 60);
   $('timer').textContent = `${mins}:${String(secs).padStart(2, '0')}`;
@@ -1125,6 +1135,8 @@ function reset() {
   respawnTimer = 0;
   invulnTimer = 1.4;
   fireCooldown = 0;
+  laserPower = 100;
+  rechargeDelay = 0;
   camZ = vortonPos.z;
 
   player.visible = true;
@@ -1289,6 +1301,8 @@ function update(dt) {
       vortonVel.set(0, 0, 0);
       vortonYaw = Math.PI;
       invulnTimer = 2.0;
+      laserPower = 100;
+      rechargeDelay = 0;
       sound(440, 0.14, 'triangle', 880, 0.12);
     }
   } else {
@@ -1381,13 +1395,24 @@ function update(dt) {
       }
     }
 
-    // Fire plasma laser (Space)
+    // Laser power recharge (drops on firing, recharges cleanly between bursts)
+    if (rechargeDelay > 0) rechargeDelay -= dt;
+    else laserPower = Math.min(100, laserPower + 26 * dt);
+
+    // Fire plasma laser (Space) — costs 18 power per shot!
     if ((isHeld('action') || wasPressed('action')) && fireCooldown <= 0) {
-      fireCooldown = 0.22;
-      const fx = Math.sin(vortonYaw), fz = Math.cos(vortonYaw);
-      fireBolt(true, vortonPos.x + fx * 0.9, vortonPos.z + fz * 0.9, fx, fz);
-      playerMuFlash.visible = true;
-      sound(760, 0.07, 'square', 240, 0.11);
+      if (laserPower >= 18) {
+        fireCooldown = 0.22;
+        laserPower -= 18;
+        rechargeDelay = 0.24;
+        const fx = Math.sin(vortonYaw), fz = Math.cos(vortonYaw);
+        fireBolt(true, vortonPos.x + fx * 0.9, vortonPos.z + fz * 0.9, fx, fz);
+        playerMuFlash.visible = true;
+        sound(760, 0.07, 'square', 240, 0.11);
+      } else if (wasPressed('action')) {
+        fireCooldown = 0.16;
+        sound(140, 0.04, 'triangle', 110, 0.06);
+      }
     } else if (fireCooldown < 0.16) {
       playerMuFlash.visible = false;
     }
