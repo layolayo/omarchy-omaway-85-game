@@ -894,9 +894,9 @@ function build() {
 
 function resized() {
   const aspect = innerWidth / Math.max(1, innerHeight);
-  // Adjust camera distance so both parapets stay comfortably framed on narrow or wide windows
+  // True 45° isometric highway angle (x === z), scaled cleanly for narrow or wide windows
   const scale = aspect < 1.35 ? 1.35 / aspect : 1;
-  camOffset.set(9.2 * scale, 16.0 * scale, 13.4 * scale);
+  camOffset.set(13.2 * scale, 15.8 * scale, 13.2 * scale);
   if (composer) composer.setSize(innerWidth, innerHeight);
   if (bloomPass) bloomPass.resolution.set(innerWidth, innerHeight);
 }
